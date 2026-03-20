@@ -3,598 +3,860 @@
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width,initial-scale=1.0"/>
-<title>Order Flow Heatmap — Zerodha</title>
+<title>Order Flow Heatmap</title>
 <style>
-  :root{
-    --bg:#0d0d0f;--panel:#13141a;--border:#1e2030;
-    --text:#c9d1d9;--dim:#6e7681;--accent:#58a6ff;
-    --green:#3fb950;--red:#f85149;--orange:#d29922;--purple:#bc8cff;--white:#e6edf3;
-  }
-  *{box-sizing:border-box;margin:0;padding:0}
-  body{background:var(--bg);color:var(--text);font-family:'SF Mono','Fira Code',Consolas,monospace;
-       font-size:11px;display:flex;flex-direction:column;height:100vh;overflow:hidden}
+:root{
+  --bg:#0a0b0e;--panel:#111318;--border:#1a1d2e;
+  --text:#b8c4d4;--dim:#4a5268;--accent:#4f9cff;
+  --green:#2ecc71;--red:#e74c3c;--orange:#f39c12;--white:#e8edf5;
+}
+*{box-sizing:border-box;margin:0;padding:0;user-select:none}
+body{background:var(--bg);color:var(--text);
+  font-family:'SF Mono','Fira Code',Consolas,monospace;
+  font-size:11px;display:flex;flex-direction:column;height:100vh;overflow:hidden}
 
-  /* ── Top Bar ── */
-  .topbar{display:flex;align-items:center;gap:12px;padding:7px 14px;
-          background:var(--panel);border-bottom:1px solid var(--border);flex-shrink:0}
-  .topbar h1{font-size:12px;font-weight:700;color:var(--white);letter-spacing:.5px}
-  .badge{padding:2px 7px;border-radius:3px;font-size:10px;font-weight:600;letter-spacing:.4px}
-  .badge.live{background:rgba(63,185,80,.2);color:var(--green)}
-  .badge.warn{background:rgba(248,81,73,.2);color:var(--red)}
-  .badge.conn{background:rgba(88,166,255,.2);color:var(--accent)}
-  .stat{display:flex;flex-direction:column;margin-left:8px}
-  .stat-label{font-size:9px;color:var(--dim);text-transform:uppercase}
-  .stat-value{font-size:13px;font-weight:700;color:var(--white)}
-  .stat-value.up{color:var(--green)}.stat-value.dn{color:var(--red)}
-  .spacer{flex:1}
-  input.ti{background:var(--bg);border:1px solid var(--border);color:var(--text);
-            padding:4px 8px;border-radius:4px;font-family:inherit;font-size:10px}
-  button{background:var(--accent);color:#000;border:none;padding:4px 10px;
-         border-radius:4px;cursor:pointer;font-family:inherit;font-size:10px;font-weight:700}
-  button:hover{opacity:.85}
-  button.sec{background:var(--border);color:var(--text)}
+/* TOP BAR */
+.topbar{display:flex;align-items:center;gap:8px;padding:5px 10px;
+  background:var(--panel);border-bottom:1px solid var(--border);flex-shrink:0;flex-wrap:wrap}
+.logo{font-size:13px;font-weight:800;color:#fff;letter-spacing:.3px}
+.badge{padding:2px 7px;border-radius:3px;font-size:9px;font-weight:700}
+.badge.live{background:rgba(46,204,113,.15);color:var(--green);border:1px solid rgba(46,204,113,.25)}
+.badge.dead{background:rgba(231,76,60,.15);color:var(--red);border:1px solid rgba(231,76,60,.25)}
+.badge.warn{background:rgba(243,156,18,.15);color:var(--orange);border:1px solid rgba(243,156,18,.25)}
+.sep{width:1px;height:18px;background:var(--border);margin:0 3px}
+.stat{display:flex;flex-direction:column;line-height:1.1}
+.sl{font-size:8px;color:var(--dim);text-transform:uppercase}
+.sv{font-size:12px;font-weight:700;color:#fff}
+.sv.up{color:var(--green)}.sv.dn{color:var(--red)}.sv.neu{color:var(--orange)}
+.spacer{flex:1}
 
-  /* ── Main ── */
-  .main{display:flex;flex:1;overflow:hidden}
+/* TF + ZOOM BAR */
+.tf-bar{display:flex;align-items:center;gap:3px}
+.tf-btn{padding:3px 8px;border-radius:3px;border:1px solid var(--border);
+  background:transparent;color:var(--dim);cursor:pointer;font:600 9px monospace;transition:all .12s}
+.tf-btn:hover{color:var(--accent);border-color:var(--accent)}
+.tf-btn.on{background:var(--accent);color:#000;border-color:var(--accent)}
+.icon-btn{width:22px;height:22px;border-radius:3px;border:1px solid var(--border);
+  background:transparent;color:var(--text);cursor:pointer;font-size:12px;
+  display:flex;align-items:center;justify-content:center;transition:all .12s}
+.icon-btn:hover{border-color:var(--accent);color:var(--accent)}
+input.ti{background:var(--bg);border:1px solid var(--border);color:var(--text);
+  padding:3px 7px;border-radius:3px;font:10px monospace}
+.btn{background:var(--accent);color:#000;border:none;padding:3px 9px;
+  border-radius:3px;cursor:pointer;font:700 9px monospace}
+.btn:hover{opacity:.85}
+.btn.sec{background:transparent;color:var(--text);border:1px solid var(--border)}
 
-  /* ── Chart Area ── */
-  .chart-wrap{flex:1;display:flex;flex-direction:column;overflow:hidden;position:relative}
-  .chart-inner{flex:1;display:flex;overflow:hidden}
+/* MAIN LAYOUT */
+.main{display:flex;flex:1;overflow:hidden;min-height:0}
 
-  .price-axis{width:68px;flex-shrink:0;border-right:1px solid var(--border);
-              background:var(--panel);display:flex;flex-direction:column;overflow:hidden}
-  .pa-hdr{height:26px;display:flex;align-items:center;justify-content:center;
-          font-size:9px;color:var(--dim);border-bottom:1px solid var(--border);flex-shrink:0}
-  #priceLabels{flex:1;position:relative;overflow:hidden}
-  .pl{height:18px;position:absolute;width:100%;display:flex;align-items:center;
-      justify-content:flex-end;padding-right:6px;font-size:10px;color:var(--dim)}
-  .pl.cur{color:var(--orange);font-weight:700}
-  .pl.lgo{color:var(--accent)}
+/* CHART COLUMN */
+.chart-col{flex:1;display:flex;overflow:hidden;min-width:0;position:relative}
 
-  .canvas-wrap{flex:1;position:relative;overflow:hidden}
-  /* No background on canvas — we paint it ourselves */
-  canvas#heatmap{display:block;cursor:crosshair;image-rendering:pixelated}
+/* PRICE AXIS — draggable */
+.price-axis{
+  width:70px;flex-shrink:0;
+  background:var(--panel);border-right:1px solid var(--border);
+  position:relative;overflow:hidden;
+  cursor:ns-resize;  /* drag cursor */
+}
+#paCanvas{display:block}
 
-  .vol-profile{width:56px;flex-shrink:0;border-left:1px solid var(--border);
-               background:var(--panel);display:flex;flex-direction:column;overflow:hidden}
-  .vp-hdr{height:26px;display:flex;align-items:center;justify-content:center;
-          font-size:9px;color:var(--dim);border-bottom:1px solid var(--border);flex-shrink:0}
-  canvas#volProfile{flex:1;width:56px}
+/* MAIN HEATMAP CANVAS AREA */
+.hm-area{flex:1;display:flex;flex-direction:column;overflow:hidden;min-width:0}
+.hm-wrap{flex:1;position:relative;overflow:hidden}
+#hmCanvas{display:block;cursor:crosshair}
 
-  /* tooltip */
-  #tooltip{position:absolute;background:rgba(18,20,28,.96);border:1px solid var(--border);
-           border-radius:5px;padding:7px 10px;font-size:10px;pointer-events:none;
-           opacity:0;transition:opacity .1s;z-index:100;max-width:220px}
-  #tooltip.vis{opacity:1}
+/* TIME AXIS */
+.time-row{height:20px;position:relative;overflow:hidden;flex-shrink:0;border-top:1px solid var(--border)}
+#taCanvas{display:block}
 
-  /* ── Right Panel ── */
-  .side{width:230px;flex-shrink:0;border-left:1px solid var(--border);
-        background:var(--panel);display:flex;flex-direction:column;overflow:hidden}
-  .sec-hdr{font-size:9px;text-transform:uppercase;letter-spacing:1px;color:var(--dim);margin-bottom:7px}
-  .psec{border-bottom:1px solid var(--border);padding:9px 11px}
+/* VOLUME PROFILE */
+.vol-col{width:52px;flex-shrink:0;border-left:1px solid var(--border);
+  background:var(--panel);display:flex;flex-direction:column;overflow:hidden}
+.vp-hdr{height:20px;display:flex;align-items:center;justify-content:center;
+  font-size:8px;color:var(--dim);border-bottom:1px solid var(--border);flex-shrink:0}
+#vpCanvas{flex:1;width:52px}
 
-  .mgrid{display:grid;grid-template-columns:1fr 1fr;gap:5px}
-  .met{display:flex;flex-direction:column}
-  .met-l{font-size:9px;color:var(--dim)}
-  .met-v{font-size:12px;font-weight:700;color:var(--white)}
+/* TOOLTIP */
+#tip{position:absolute;background:rgba(8,9,14,.97);border:1px solid var(--border);
+  border-radius:5px;padding:7px 10px;pointer-events:none;opacity:0;
+  transition:opacity .08s;z-index:99;line-height:1.7;min-width:160px}
+#tip.vis{opacity:1}
 
-  .irow{display:flex;align-items:center;gap:5px;margin-bottom:5px}
-  .ilbl{width:38px;font-size:9px;color:var(--dim)}
-  .bar-t{flex:1;height:6px;background:var(--bg);border-radius:3px;overflow:hidden}
-  .bar-f{height:100%;border-radius:3px;transition:width .15s,background .15s}
-  .bval{font-size:9px;color:var(--text);width:38px;text-align:right}
+/* STATUS BAR */
+.statusbar{height:20px;background:var(--panel);border-top:1px solid var(--border);
+  display:flex;align-items:center;gap:14px;padding:0 10px;flex-shrink:0}
+.sb{font-size:9px;color:var(--dim)}.sb .v{color:var(--accent);font-weight:600}
+.legend{display:flex;gap:8px;align-items:center}
+.li{display:flex;align-items:center;gap:3px;font-size:9px;color:var(--dim)}
+.lb{width:10px;height:8px;border-radius:1px}
 
-  .sig-log{flex:1;overflow-y:auto;padding:5px}
-  .sig-log::-webkit-scrollbar{width:3px}
-  .sig-log::-webkit-scrollbar-thumb{background:var(--border)}
-  .si{display:flex;flex-direction:column;padding:4px 6px;border-radius:4px;
-      margin-bottom:4px;border-left:3px solid transparent;
-      animation:slin .2s ease;background:rgba(255,255,255,.02)}
-  @keyframes slin{from{opacity:0;transform:translateX(8px)}}
-  .si.LARGE_BID_ORDER{border-color:#3b82f6}.si.LARGE_ASK_ORDER{border-color:#ef4444}
-  .si.ICEBERG_BID,.si.ICEBERG_ASK{border-color:#06b6d4}
-  .si.SPOOFING_SUSPECTED{border-color:#a855f7}
-  .si.LARGE_CANCEL_BID,.si.LARGE_CANCEL_ASK{border-color:#6366f1}
-  .si.ORDER_BREAKDOWN_BID,.si.ORDER_BREAKDOWN_ASK{border-color:#22d3ee}
-  .si-hdr{display:flex;justify-content:space-between}
-  .si-t{font-size:9px;font-weight:700;text-transform:uppercase}
-  .si-ts{font-size:8px;color:var(--dim)}
-  .si-d{font-size:9px;color:var(--dim);margin-top:2px;line-height:1.4}
-
-  /* ── Bottom bar ── */
-  .bot{display:flex;align-items:center;gap:16px;padding:3px 14px;
-       background:var(--panel);border-top:1px solid var(--border);flex-shrink:0;font-size:9px;color:var(--dim)}
-  .bot .hl{color:var(--accent);font-weight:600}
-  .legend{display:flex;gap:10px;align-items:center}
-  .li{display:flex;align-items:center;gap:3px}
-  .lb{width:11px;height:9px;border-radius:2px}
-
-  /* market closed banner */
-  #closedBanner{display:none;position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);
-    background:rgba(20,22,30,.9);border:1px solid var(--border);border-radius:8px;
-    padding:16px 24px;text-align:center;z-index:50;pointer-events:none}
-  #closedBanner h2{font-size:14px;color:var(--orange);margin-bottom:6px}
-  #closedBanner p{font-size:11px;color:var(--dim)}
+/* RIGHT PANEL */
+.side{width:210px;flex-shrink:0;border-left:1px solid var(--border);
+  background:var(--panel);display:flex;flex-direction:column;overflow:hidden}
+.sec{border-bottom:1px solid var(--border);padding:7px 9px}
+.sec-h{font-size:8px;text-transform:uppercase;letter-spacing:1px;color:var(--dim);margin-bottom:6px}
+.mgrid{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+.m{display:flex;flex-direction:column}
+.ml{font-size:8px;color:var(--dim)}.mv{font-size:11px;font-weight:700;color:#fff}
+.irow{display:flex;align-items:center;gap:4px;margin-bottom:4px}
+.il{width:34px;font-size:8px;color:var(--dim)}
+.bt{flex:1;height:5px;background:var(--bg);border-radius:3px;overflow:hidden}
+.bf{height:100%;border-radius:3px;transition:width .18s,background .18s}
+.bv{font-size:8px;color:var(--text);width:32px;text-align:right}
+.sig-log{flex:1;overflow-y:auto;padding:3px}
+.sig-log::-webkit-scrollbar{width:2px}
+.sig-log::-webkit-scrollbar-thumb{background:var(--border)}
+.si{padding:4px 6px;border-radius:3px;margin-bottom:3px;
+  border-left:2px solid #4f9cff;background:rgba(255,255,255,.02);animation:slin .2s}
+@keyframes slin{from{opacity:0;transform:translateX(5px)}}
+.si.red{border-color:#e74c3c}.si.cyan{border-color:#06b6d4}
+.si.purple{border-color:#9b59b6}.si.orange{border-color:#f39c12}
+.si-h{display:flex;justify-content:space-between}
+.si-t{font-size:8px;font-weight:700;text-transform:uppercase}
+.si-ts{font-size:7px;color:var(--dim)}
+.si-d{font-size:8px;color:var(--dim);margin-top:1px;line-height:1.4}
 </style>
 </head>
 <body>
 
-<!-- Top Bar -->
 <div class="topbar">
-  <h1>⊞ ORDER FLOW HEATMAP</h1>
-  <span class="badge warn" id="connBadge">⟳ CONNECTING</span>
-  <span class="badge conn" id="kiteBadge">KITE ✕</span>
-
-  <div class="stat"><span class="stat-label">Symbol</span><span class="stat-value" id="symLbl">—</span></div>
-  <div class="stat"><span class="stat-label">LTP</span><span class="stat-value" id="ltpVal">—</span></div>
-  <div class="stat"><span class="stat-label">Spread</span><span class="stat-value" id="spdVal">—</span></div>
-  <div class="stat"><span class="stat-label">Δ Delta</span><span class="stat-value" id="dltVal">—</span></div>
+  <span class="logo">⊞ ORDER FLOW</span>
+  <span class="badge dead" id="wsBadge">WS ✕</span>
+  <span class="badge dead" id="kiteBadge">KITE ✕</span>
+  <div class="sep"></div>
+  <div class="stat"><span class="sl">Symbol</span><span class="sv" id="symV">—</span></div>
+  <div class="stat"><span class="sl">LTP</span><span class="sv neu" id="ltpV">—</span></div>
+  <div class="stat"><span class="sl">Bid</span><span class="sv up" id="bidV">—</span></div>
+  <div class="stat"><span class="sl">Ask</span><span class="sv dn" id="askV">—</span></div>
+  <div class="stat"><span class="sl">Spread</span><span class="sv" id="spdV">—</span></div>
+  <div class="stat"><span class="sl">Δ Delta</span><span class="sv" id="dltV">—</span></div>
+  <div class="sep"></div>
+  <!-- Timeframe -->
+  <div class="tf-bar">
+    <span style="font-size:9px;color:var(--dim)">TF:</span>
+    <button class="tf-btn on" id="tf1"  onclick="setTF(1)">1m</button>
+    <button class="tf-btn"    id="tf5"  onclick="setTF(5)">5m</button>
+    <button class="tf-btn"    id="tf15" onclick="setTF(15)">15m</button>
+    <button class="tf-btn"    id="tf60" onclick="setTF(60)">1h</button>
+  </div>
+  <!-- Zoom -->
+  <div class="tf-bar" style="margin-left:4px">
+    <button class="icon-btn" onclick="colZoom(1)"    title="Wider columns">+</button>
+    <button class="icon-btn" onclick="colZoom(-1)"   title="Narrower columns">−</button>
+    <button class="icon-btn" onclick="rowZoom(1)"    title="Zoom price in">↑</button>
+    <button class="icon-btn" onclick="rowZoom(-1)"   title="Zoom price out">↓</button>
+    <button class="icon-btn" onclick="recenter()"    title="Re-center on LTP" style="font-size:9px">⊙</button>
+  </div>
+  <!-- Toggle overlays -->
+  <div class="tf-bar" style="margin-left:4px">
+    <button class="tf-btn on" id="togCandle" onclick="toggleCandles()" title="Toggle candles">🕯</button>
+    <button class="tf-btn on" id="togBubble" onclick="toggleBubbles()" title="Toggle bubbles">⬤</button>
+  </div>
   <div class="spacer"></div>
-
-  <input id="tokenInput" class="ti" style="width:200px" placeholder="Kite Access Token..." type="password"/>
-  <button onclick="setToken()">Connect</button>
-  <button class="sec" onclick="fetchStatus()">Status</button>
-  <span style="color:var(--dim);font-size:9px">Token:</span>
-  <input id="instrToken" class="ti" style="width:80px" value="408065"/>
-  <button onclick="subscribeTok()">Subscribe</button>
+  <input id="tokIn" class="ti" style="width:170px" type="password" placeholder="Kite Access Token..."/>
+  <button class="btn" onclick="setToken()">Connect</button>
+  <button class="btn sec" onclick="fetchStatus()">⟳</button>
+  <div class="sep"></div>
+  <span style="font-size:9px;color:var(--dim)">Token:</span>
+  <input id="instrTok" class="ti" style="width:68px" value="256265"/>
+  <button class="btn" onclick="subscribeTok()">Sub</button>
 </div>
 
-<!-- Main -->
 <div class="main">
+  <div class="chart-col">
 
-  <!-- Chart -->
-  <div class="chart-wrap">
-    <div class="chart-inner">
-      <div class="price-axis">
-        <div class="pa-hdr">PRICE</div>
-        <div id="priceLabels"></div>
-      </div>
-      <div class="canvas-wrap" id="cWrap">
-        <canvas id="heatmap"></canvas>
-        <div id="tooltip"></div>
-        <div id="closedBanner">
-          <h2>📴 Market Closed</h2>
-          <p>NSE trading hours: 9:15 AM – 3:30 PM IST<br>Heatmap will populate live data when market opens.</p>
-        </div>
-      </div>
-      <div class="vol-profile">
-        <div class="vp-hdr">VOL</div>
-        <canvas id="volProfile"></canvas>
-      </div>
+    <!-- Price Axis (draggable) -->
+    <div class="price-axis" id="priceAxisDiv">
+      <canvas id="paCanvas"></canvas>
     </div>
 
-    <!-- Bottom Legend -->
-    <div class="bot">
-      <div class="legend">
-        <div class="li"><div class="lb" style="background:rgba(60,120,255,.75)"></div><span>Bid</span></div>
-        <div class="li"><div class="lb" style="background:rgba(255,70,50,.75)"></div><span>Ask</span></div>
-        <div class="li"><div class="lb" style="background:#f59e0b"></div><span>Large Order</span></div>
-        <div class="li"><div class="lb" style="background:#06b6d4"></div><span>Iceberg</span></div>
-        <div class="li"><div class="lb" style="background:#a855f7"></div><span>Spoof/Cancel</span></div>
+    <!-- Heatmap + time axis -->
+    <div class="hm-area">
+      <div class="hm-wrap" id="hmWrap">
+        <canvas id="hmCanvas"></canvas>
+        <div id="tip"></div>
       </div>
-      <span>|</span>
-      <span>OFI: <span class="hl" id="ofiD">—</span></span>
-      <span>VPIN: <span class="hl" id="vpinD">—</span></span>
-      <span>Frames: <span class="hl" id="frameCount">0</span></span>
-      <span>Last tick: <span class="hl" id="lastTick">—</span></span>
+      <div class="time-row"><canvas id="taCanvas"></canvas></div>
     </div>
+
+    <!-- Volume Profile -->
+    <div class="vol-col">
+      <div class="vp-hdr">VOL</div>
+      <canvas id="vpCanvas"></canvas>
+    </div>
+
   </div>
 
   <!-- Right Panel -->
   <div class="side">
-    <div class="psec">
-      <div class="sec-hdr">Indicators</div>
-      <div class="irow"><span class="ilbl">OFI</span>
-        <div class="bar-t"><div class="bar-f" id="ofiF" style="width:50%;background:#58a6ff"></div></div>
-        <span class="bval" id="ofiV">0</span></div>
-      <div class="irow"><span class="ilbl">VPIN</span>
-        <div class="bar-t"><div class="bar-f" id="vpinF" style="width:0%;background:#3fb950"></div></div>
-        <span class="bval" id="vpinV">0%</span></div>
-      <div class="irow"><span class="ilbl">Imbal</span>
-        <div class="bar-t"><div class="bar-f" id="imbalF" style="width:50%;background:#d29922"></div></div>
-        <span class="bval" id="imbalV">0.00</span></div>
+    <div class="sec">
+      <div class="sec-h">Indicators</div>
+      <div class="irow"><span class="il">OFI</span>
+        <div class="bt"><div class="bf" id="ofiF" style="width:50%;background:#4f9cff"></div></div>
+        <span class="bv" id="ofiV">0</span></div>
+      <div class="irow"><span class="il">VPIN</span>
+        <div class="bt"><div class="bf" id="vpinF" style="width:0%;background:#2ecc71"></div></div>
+        <span class="bv" id="vpinV">0%</span></div>
+      <div class="irow"><span class="il">Imbal</span>
+        <div class="bt"><div class="bf" id="imbalF" style="width:50%;background:#f39c12"></div></div>
+        <span class="bv" id="imbalV">0.00</span></div>
     </div>
-    <div class="psec">
-      <div class="sec-hdr">Order Book</div>
+    <div class="sec">
+      <div class="sec-h">Order Book</div>
       <div class="mgrid">
-        <div class="met"><span class="met-l">Best Bid</span><span class="met-v" id="bBid" style="color:var(--green)">—</span></div>
-        <div class="met"><span class="met-l">Best Ask</span><span class="met-v" id="bAsk" style="color:var(--red)">—</span></div>
-        <div class="met"><span class="met-l">Cum Delta</span><span class="met-v" id="cumD">—</span></div>
-        <div class="met"><span class="met-l">Signals/min</span><span class="met-v" id="sigR">0</span></div>
+        <div class="m"><span class="ml">Best Bid</span><span class="mv" id="bbV" style="color:var(--green)">—</span></div>
+        <div class="m"><span class="ml">Best Ask</span><span class="mv" id="baV" style="color:var(--red)">—</span></div>
+        <div class="m"><span class="ml">Cum Delta</span><span class="mv" id="cdV">—</span></div>
+        <div class="m"><span class="ml">Sigs/min</span><span class="mv" id="srV">0</span></div>
       </div>
     </div>
-    <div class="psec" style="flex-shrink:0">
-      <div class="sec-hdr">Signal Log <span id="sigCnt" style="color:var(--accent)">(0)</span></div>
+    <div class="sec" style="flex-shrink:0">
+      <div class="sec-h">Signals <span id="scnt" style="color:var(--accent)">(0)</span></div>
     </div>
     <div class="sig-log" id="sigLog"></div>
   </div>
 </div>
 
+<!-- STATUS BAR -->
+<div class="statusbar">
+  <div class="legend">
+    <div class="li"><div class="lb" style="background:rgba(60,120,240,.8)"></div>Bid</div>
+    <div class="li"><div class="lb" style="background:rgba(220,50,40,.8)"></div>Ask</div>
+    <div class="li"><div class="lb" style="background:#f39c12;border-radius:50%"></div>Large</div>
+    <div class="li"><div class="lb" style="background:#06b6d4;border-radius:50%"></div>Trade/Iceberg</div>
+    <div class="li"><div class="lb" style="background:#9b59b6;border-radius:50%"></div>Spoof</div>
+  </div>
+  <span class="sb">OFI:<span class="v" id="ofiSB"> —</span></span>
+  <span class="sb">VPIN:<span class="v" id="vpinSB"> —</span></span>
+  <span class="sb">Frames:<span class="v" id="frmSB"> 0</span></span>
+  <span class="sb">Tick:<span class="v" id="tckSB"> —</span></span>
+  <span class="sb">Drag price axis to pan · Scroll = zoom columns · ↑↓ = zoom price rows</span>
+</div>
+
 <script>
-// ──────────────────────────────────────────────────────────────────
-//  ORDER FLOW HEATMAP  –  Frontend v3 (no-flicker double-buffer)
-// ──────────────────────────────────────────────────────────────────
-const CELL_H     = 18;   // px per price row
-const MAX_SIGS   = 60;
+// ═══════════════════════════════════════════════════════════════════════
+//  ORDER FLOW HEATMAP  v7  — Bookmap-correct architecture
+//
+//  KEY INSIGHT:
+//  • Heatmap columns = one per TICK (every incoming snapshot)
+//    Each column is 3-5px wide. You see hundreds of them.
+//  • TF buttons (1m/5m/15m/1h) only control the CANDLE overlay
+//  • Color intensity = bid/ask quantity at each price level
+//    Blue = bids, Red = asks — darker = less, brighter = more
+//  • Large horizontal "bands" you see in Bookmap = a persistent
+//    large order staying at same price across many ticks
+// ═══════════════════════════════════════════════════════════════════════
 
-const canvas  = document.getElementById('heatmap');
-const ctx     = canvas.getContext('2d');
-const vpCv    = document.getElementById('volProfile');
-const vpCtx   = vpCv.getContext('2d');
+// ── Canvas refs ──────────────────────────────────────────────────────
+const hmCv  = document.getElementById('hmCanvas');
+const hmCtx = hmCv.getContext('2d');
+const paCv  = document.getElementById('paCanvas');
+const paCtx = paCv.getContext('2d');
+const taCv  = document.getElementById('taCanvas');
+const taCtx = taCv.getContext('2d');
+const vpCv  = document.getElementById('vpCanvas');
+const vpCtx = vpCv.getContext('2d');
 
-// ── State ─────────────────────────────────────────────────────────
-let ws         = null;
-let pending    = null;   // latest unrendered frame from WS
-let rendered   = null;   // last rendered frame (for diff)
-let rafId      = null;
+// ── Layout ───────────────────────────────────────────────────────────
+const PA_W   = 70;
+const VP_W   = 52;
+const TA_H   = 20;
+const MAX_TICKS   = 800;  // max heatmap columns (ticks)
+const MAX_CANDLES = 500;
+const MAX_SIGS    = 80;
+const MAX_BUBBLES = 500;
+
+// ── Adjustable display settings ──────────────────────────────────────
+let colW    = 4;     // px per tick column (narrow = more history)
+let ROW_H   = 12;   // px per price row
+let axisRows = 100;  // number of visible price rows
+
+// ── State ─────────────────────────────────────────────────────────────
+let tickSize  = 0.05;
+let axisTop   = null;   // highest visible price — LOCKED until drag/recenter
+let TF        = 1;      // candle timeframe in minutes
+let showCandles = true;
+let showBubbles = true;
+
+// ── Data structures ───────────────────────────────────────────────────
+// tickCols: one entry per incoming snapshot
+// { time, ltp, bidMap: Map<price,qty>, askMap: Map<price,qty>,
+//   largeSet, cancelSet, icebergSet }
+const tickCols = [];
+
+// Candles bucketed by TF (for overlay only)
+const tfCandles = {1:[], 5:[], 15:[], 60:[]};
+
+// Trade bubbles
+const bubbles = [];
+
+let latestSnap = null;
+let prevLtp    = null;
 let frameCount = 0;
 let sigCount   = 0;
 let sigTimes   = [];
-let prevLtp    = null;
+let dirty      = false;
 
-// ── Double-buffered render loop ───────────────────────────────────
-// We decouple WS message arrival from rendering.
-// Messages are stored in `pending`; the RAF loop renders at display FPS.
-// If pending === rendered (same reference), we skip the repaint.
-function startRenderLoop() {
-  function loop() {
-    rafId = requestAnimationFrame(loop);
-    if (pending && pending !== rendered) {
-      renderFrame(pending);
-      rendered = pending;
-    }
+// Max qty seen across all ticks — for color normalization
+let maxBidEver = 1;
+let maxAskEver = 1;
+
+// ── Price helpers ─────────────────────────────────────────────────────
+function snap(p){ return Math.round(p/tickSize)*tickSize; }
+function p2row(p){ return Math.round((axisTop - p)/tickSize); }
+function p2y(p){   return p2row(p) * ROW_H; }
+function canvasH(){ return axisRows * ROW_H; }
+function resize(cv,w,h){ if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h;} }
+
+// ── Init / recenter axis ──────────────────────────────────────────────
+function initAxis(ltp){
+  axisTop = snap(ltp + Math.floor(axisRows/2) * tickSize);
+}
+
+function ensureVisible(ltp){
+  if(axisTop===null){ initAxis(ltp); return; }
+  const r = p2row(ltp);
+  if(r < 10 || r > axisRows-10){
+    initAxis(ltp);
   }
-  rafId = requestAnimationFrame(loop);
 }
 
-// ── WebSocket ─────────────────────────────────────────────────────
-function connectWS() {
-  setBadge('connBadge','⟳ CONNECTING','warn');
-  ws = new WebSocket(`ws://${location.host}/ws/heatmap`);
+// ── Ingest each incoming frame ────────────────────────────────────────
+function ingestFrame(frame){
+  if(!frame||!frame.rows) return;
+  const ts  = frame.timestamp ? new Date(frame.timestamp).getTime() : Date.now();
+  const ltp = frame.ltp||0;
+  tickSize  = frame.tickSize||0.05;
 
-  ws.onopen = () => {
-    setBadge('connBadge','● LIVE','live');
-    const tok = parseInt(document.getElementById('instrToken').value)||408065;
-    ws.send(JSON.stringify({action:'subscribe',token:tok}));
-  };
+  // Build bid/ask maps from rows
+  const bidMap = new Map(), askMap = new Map();
+  const largeSet = new Set(), cancelSet = new Set(), icebergSet = new Set();
 
-  ws.onmessage = e => {
-    try {
-      const msg = JSON.parse(e.data);
-      if (msg.type === 'HEATMAP_UPDATE') {
-        pending = msg;                 // just stash — RAF loop renders
-        frameCount++;
-        document.getElementById('frameCount').textContent = frameCount;
-        document.getElementById('lastTick').textContent =
-            new Date().toLocaleTimeString('en-IN',{hour12:false});
-        updateTopbar(msg);
-        updateSidePanel(msg);
-      } else if (msg.type === 'SIGNAL') {
-        (msg.signals||[]).forEach(addSignal);
-      }
-    } catch(ex){ console.error(ex); }
-  };
+  frame.rows.forEach(row=>{
+    const p = snap(row.price);
+    if(row.totalBidQty > 0){
+      bidMap.set(p, row.totalBidQty);
+      if(row.totalBidQty > maxBidEver) maxBidEver = row.totalBidQty;
+    }
+    if(row.totalAskQty > 0){
+      askMap.set(p, row.totalAskQty);
+      if(row.totalAskQty > maxAskEver) maxAskEver = row.totalAskQty;
+    }
+    if(row.hasLargeOrder) largeSet.add(snap(row.price));
+    if(row.cells && row.cells.length){
+      const c = row.cells[row.cells.length-1];
+      if(c.icebergPresent)    icebergSet.add(snap(row.price));
+      if(c.cancellationPresent||c.spoofingAlert) cancelSet.add(snap(row.price));
+    }
+  });
 
-  ws.onclose = ()=>{ setBadge('connBadge','✕ DISCONNECTED','warn'); setTimeout(connectWS,3000); };
-  ws.onerror = ()=> setBadge('connBadge','✕ ERROR','warn');
+  tickCols.push({ time:ts, ltp, bidMap, askMap, largeSet, cancelSet, icebergSet });
+  if(tickCols.length > MAX_TICKS) tickCols.shift();
+
+  // Update candles for all TFs
+  [1,5,15,60].forEach(tf=>{
+    const bk = Math.floor(ts/(tf*60000))*(tf*60000);
+    const arr = tfCandles[tf];
+    let c = arr.length && arr[arr.length-1].bk===bk ? arr[arr.length-1] : null;
+    if(!c){ c={bk,t:bk,o:ltp,h:ltp,l:ltp,c:ltp}; arr.push(c); if(arr.length>MAX_CANDLES)arr.shift(); }
+    c.h=Math.max(c.h,ltp); c.l=Math.min(c.l,ltp); c.c=ltp;
+  });
+
+  // Bubbles
+  const vol = Math.abs(frame.deltaVolume||0);
+  if(vol>50){
+    bubbles.push({price:ltp, qty:vol, side:(frame.deltaVolume||0)>=0?'buy':'sell', time:ts});
+    if(bubbles.length>MAX_BUBBLES) bubbles.shift();
+  }
+
+  dirty = true;
 }
 
-// ── Core render ───────────────────────────────────────────────────
-function renderFrame(data) {
-  if (!data.rows || !data.rows.length) return;
+// ── RENDER ────────────────────────────────────────────────────────────
+function startLoop(){
+  (function loop(){ requestAnimationFrame(loop); if(dirty){render();dirty=false;} })();
+}
 
-  const wrap = document.getElementById('cWrap');
+function render(){
+  if(!latestSnap||!tickCols.length) return;
+
+  const ltp     = latestSnap.ltp;
+  const bestBid = latestSnap.bestBid||0;
+  const bestAsk = latestSnap.bestAsk||0;
+
+  ensureVisible(ltp);
+
+  const wrap = document.getElementById('hmWrap');
   const W    = wrap.clientWidth;
-  const rows = data.rows;
-  const H    = rows.length * CELL_H;
+  const H    = canvasH();
 
-  // Resize canvas only when dimensions change (avoids clearing & reflowing)
-  if (canvas.width !== W || canvas.height !== H) {
-    canvas.width  = W;
-    canvas.height = H;
+  resize(hmCv, W, H);
+  resize(paCv, PA_W, H);
+  resize(taCv, W, TA_H);
+  const vpH = Math.max(1, vpCv.parentElement.clientHeight - 20);
+  resize(vpCv, VP_W, vpH);
+
+  // Which tick columns are visible on screen?
+  const visCols  = Math.max(1, Math.floor(W / colW));
+  const startIdx = Math.max(0, tickCols.length - visCols);
+  const drawTicks = tickCols.slice(startIdx);
+
+  // Rolling max for normalization within visible window
+  let maxBid=1, maxAsk=1;
+  drawTicks.forEach(t=>{
+    t.bidMap.forEach(v=>{ if(v>maxBid) maxBid=v; });
+    t.askMap.forEach(v=>{ if(v>maxAsk) maxAsk=v; });
+  });
+
+  // ── BACKGROUND ─────────────────────────────────────────────────────
+  hmCtx.fillStyle='#0a0b0e';
+  hmCtx.fillRect(0,0,W,H);
+
+  // Ask zone tint (above LTP)
+  const ltpY0 = p2y(ltp);
+  if(ltpY0>0){
+    hmCtx.fillStyle='rgba(100,10,10,0.06)';
+    hmCtx.fillRect(0,0,W,Math.min(ltpY0,H));
+  }
+  // Bid zone tint (below LTP)
+  if(ltpY0<H){
+    hmCtx.fillStyle='rgba(10,30,100,0.06)';
+    hmCtx.fillRect(0,Math.max(0,ltpY0),W,H-Math.max(0,ltpY0));
   }
 
-  const numCols = (rows[0] && rows[0].cells) ? rows[0].cells.length : 1;
-  const cW = Math.max(1, W / numCols);
-
-  // Paint background once
-  ctx.fillStyle = '#0d0d0f';
-  ctx.fillRect(0, 0, W, H);
-
-  // Detect market closed (all zeros)
-  let hasAnyData = false;
-
-  for (let r = 0; r < rows.length; r++) {
-    const row = rows[r];
-    const y   = r * CELL_H;
-
-    for (let c = 0; c < (row.cells||[]).length; c++) {
-      const cell = row.cells[c];
-      const x    = c * cW;
-
-      if (cell.bidQuantity > 0 || cell.askQuantity > 0) {
-        hasAnyData = true;
-        const bi = cell.bidIntensity || 0;
-        const ai = cell.askIntensity || 0;
-        ctx.fillStyle = bi >= ai ? bidCol(bi) : askCol(ai);
-        ctx.fillRect(Math.floor(x), y, Math.ceil(cW), CELL_H);
-      }
-
-      if (cell.largeOrderPresent) {
-        ctx.fillStyle = 'rgba(251,191,36,.95)';
-        ctx.beginPath();
-        ctx.arc(x+cW/2, y+CELL_H/2, 3.5, 0, Math.PI*2);
-        ctx.fill();
-      }
-      if (cell.icebergPresent) {
-        ctx.fillStyle = '#06b6d4';
-        ctx.beginPath();
-        ctx.moveTo(x+cW/2, y+2);
-        ctx.lineTo(x+cW/2+4, y+CELL_H-2);
-        ctx.lineTo(x+cW/2-4, y+CELL_H-2);
-        ctx.closePath();
-        ctx.fill();
-      }
-      if (cell.cancellationPresent || cell.spoofingAlert) {
-        ctx.fillStyle = cell.spoofingAlert ? 'rgba(168,85,247,.9)' : 'rgba(99,102,241,.8)';
-        ctx.fillRect(Math.floor(x), y, Math.ceil(cW), 2);
-      }
-    }
-
-    // Row separator
-    ctx.fillStyle = 'rgba(30,32,48,.35)';
-    ctx.fillRect(0, y+CELL_H-1, W, 1);
+  // Grid lines every 10 rows
+  hmCtx.strokeStyle='rgba(26,29,46,0.5)';
+  hmCtx.lineWidth=1;
+  for(let r=0; r<axisRows; r+=10){
+    const y=r*ROW_H;
+    hmCtx.beginPath(); hmCtx.moveTo(0,y); hmCtx.lineTo(W,y); hmCtx.stroke();
   }
 
-  // LTP line
-  const ltpRow = findLTPRow(rows, data.ltp);
-  if (ltpRow >= 0) {
-    const ly = ltpRow * CELL_H + CELL_H/2;
-    ctx.strokeStyle = '#d29922';
-    ctx.lineWidth   = 1.5;
-    ctx.setLineDash([4,3]);
-    ctx.beginPath(); ctx.moveTo(0,ly); ctx.lineTo(W,ly); ctx.stroke();
-    ctx.setLineDash([]);
-    // price badge
-    const txt = data.ltp.toFixed(2);
-    ctx.font = 'bold 9px monospace';
-    const tw = ctx.measureText(txt).width;
-    ctx.fillStyle = '#d29922';
-    ctx.fillRect(W-tw-10, ly-7, tw+8, 14);
-    ctx.fillStyle = '#000';
-    ctx.fillText(txt, W-tw-6, ly+4);
+  // ── HEATMAP CELLS ──────────────────────────────────────────────────
+  // One thin column per tick. Color = bid/ask intensity at each price.
+  drawTicks.forEach((tick, ci)=>{
+    const x = ci * colW;
+
+    // Bid cells (blue)
+    tick.bidMap.forEach((qty, price)=>{
+      const r = p2row(price);
+      if(r<0 || r>=axisRows) return;
+      const intensity = qty / maxBid;
+      const alpha = 0.15 + intensity * 0.82;
+      const blue  = Math.round(100 + intensity * 155);
+      hmCtx.fillStyle = `rgba(30,${Math.round(60+intensity*80)},${blue},${alpha.toFixed(2)})`;
+      hmCtx.fillRect(x, r*ROW_H, colW, ROW_H);
+    });
+
+    // Ask cells (red)
+    tick.askMap.forEach((qty, price)=>{
+      const r = p2row(price);
+      if(r<0 || r>=axisRows) return;
+      const intensity = qty / maxAsk;
+      const alpha = 0.15 + intensity * 0.82;
+      const red   = Math.round(150 + intensity * 100);
+      hmCtx.fillStyle = `rgba(${red},${Math.round(intensity*35)},20,${alpha.toFixed(2)})`;
+      hmCtx.fillRect(x, r*ROW_H, colW, ROW_H);
+    });
+
+    // Large order — bright yellow top stripe
+    tick.largeSet.forEach(price=>{
+      const r=p2row(price); if(r<0||r>=axisRows) return;
+      hmCtx.fillStyle='rgba(255,200,0,0.9)';
+      hmCtx.fillRect(x, r*ROW_H, colW, 2);
+    });
+
+    // Cancel — purple bottom stripe
+    tick.cancelSet.forEach(price=>{
+      const r=p2row(price); if(r<0||r>=axisRows) return;
+      hmCtx.fillStyle='rgba(155,89,182,0.9)';
+      hmCtx.fillRect(x, r*ROW_H+ROW_H-2, colW, 2);
+    });
+
+    // Iceberg — cyan left edge dot
+    tick.icebergSet.forEach(price=>{
+      const r=p2row(price); if(r<0||r>=axisRows) return;
+      hmCtx.fillStyle='#06b6d4';
+      hmCtx.fillRect(x, r*ROW_H, 2, ROW_H);
+    });
+  });
+
+  // ── LTP TRACE (white line connecting all LTPs) ─────────────────────
+  if(drawTicks.length > 1){
+    hmCtx.strokeStyle='rgba(255,255,255,0.6)';
+    hmCtx.lineWidth=1.5;
+    hmCtx.beginPath();
+    drawTicks.forEach((tick, ci)=>{
+      const x = ci*colW + colW/2;
+      const y = p2y(tick.ltp) + ROW_H/2;
+      if(ci===0) hmCtx.moveTo(x,y); else hmCtx.lineTo(x,y);
+    });
+    hmCtx.stroke();
   }
 
-  // Price axis labels
-  renderPriceAxis(rows, data.ltp);
-  // Volume profile
-  renderVolProfile(rows);
+  // ── CANDLE OVERLAY (pinned to TF buckets) ──────────────────────────
+  if(showCandles && drawTicks.length){
+    const firstTime = drawTicks[0].time;
+    const tfMs      = TF * 60000;
+    const candles   = tfCandles[TF];
 
-  // Market closed banner
-  const banner = document.getElementById('closedBanner');
-  if (!hasAnyData && data.bestBid === 0) {
-    banner.style.display = 'block';
-  } else {
-    banner.style.display = 'none';
-  }
-}
+    candles.forEach(c=>{
+      if(c.t < firstTime - tfMs) return;
+      // Find X: map candle time to pixel position
+      const elapsed = c.t - firstTime;
+      const cx      = Math.floor(elapsed / tfMs * TF * (60000/tfMs) * colW / (tfMs/1000) * 1000);
+      // Simpler: find the tick column closest to this candle's bucket start
+      let ci = drawTicks.findIndex(t=> t.time >= c.t);
+      if(ci<0) ci = drawTicks.length-1;
+      const x   = ci * colW + Math.floor(colW/2);
+      const oY  = p2y(c.o)+ROW_H/2;
+      const cY  = p2y(c.c)+ROW_H/2;
+      const hY  = p2y(c.h)+ROW_H/2;
+      const lY  = p2y(c.l)+ROW_H/2;
+      const bull= c.c>=c.o;
+      const clr = bull?'rgba(46,204,113,0.9)':'rgba(231,76,60,0.9)';
 
-// ── Color helpers ─────────────────────────────────────────────────
-function bidCol(i) {
-  if (i < .15) return `rgba(20,60,180,${.1+i*.8})`;
-  if (i < .35) return `rgba(30,90,220,${.2+i*.9})`;
-  if (i < .55) return `rgba(50,120,245,${.4+i*.8})`;
-  if (i < .75) return `rgba(70,140,255,${.6+i*.5})`;
-  return `rgba(100,165,255,${.85+i*.15})`;
-}
-function askCol(i) {
-  if (i < .15) return `rgba(180,30,30,${.1+i*.8})`;
-  if (i < .35) return `rgba(215,45,35,${.2+i*.9})`;
-  if (i < .55) return `rgba(240,60,40,${.4+i*.8})`;
-  if (i < .75) return `rgba(255,75,50,${.6+i*.5})`;
-  return `rgba(255,100,65,${.85+i*.15})`;
-}
-
-function findLTPRow(rows, ltp) {
-  let best=-1, min=Infinity;
-  rows.forEach((r,i)=>{ const d=Math.abs(r.price-ltp); if(d<min){min=d;best=i;} });
-  return best;
-}
-
-// ── Price axis ────────────────────────────────────────────────────
-function renderPriceAxis(rows, ltp) {
-  const c = document.getElementById('priceLabels');
-  // Only rebuild DOM if row count changed
-  if (c.children.length !== rows.length) {
-    c.innerHTML = '';
-    rows.forEach((_,i) => {
-      const el = document.createElement('div');
-      el.className = 'pl';
-      el.style.top = (i*CELL_H)+'px';
-      c.appendChild(el);
+      const bw = Math.max(2, colW-2);
+      hmCtx.strokeStyle=clr; hmCtx.lineWidth=1;
+      hmCtx.beginPath(); hmCtx.moveTo(x,hY); hmCtx.lineTo(x,lY); hmCtx.stroke();
+      const bodyTop = Math.min(oY,cY);
+      const bodyH   = Math.max(1, Math.abs(oY-cY));
+      hmCtx.fillStyle=clr;
+      hmCtx.fillRect(x-Math.floor(bw/2), bodyTop, bw, bodyH);
     });
   }
-  const els = c.children;
-  rows.forEach((row,i) => {
-    const el = els[i];
-    el.textContent = row.price.toFixed(2);
-    el.className   = 'pl' + (Math.abs(row.price-ltp)<.01 ? ' cur' : '')
-                         + (row.hasLargeOrder ? ' lgo' : '');
+
+  // ── TRADE BUBBLES ──────────────────────────────────────────────────
+  if(showBubbles && drawTicks.length){
+    const firstTime = drawTicks[0].time;
+    bubbles.forEach(b=>{
+      if(b.time < firstTime) return;
+      const ci = drawTicks.findIndex(t=>t.time>=b.time);
+      if(ci<0) return;
+      const r = p2row(b.price);
+      if(r<0||r>=axisRows) return;
+      const x   = ci*colW+colW/2;
+      const y   = r*ROW_H+ROW_H/2;
+      const rad = Math.min(ROW_H*2, Math.max(ROW_H*0.5, Math.log10(b.qty+1)*2.5));
+      hmCtx.beginPath(); hmCtx.arc(x,y,rad,0,Math.PI*2);
+      hmCtx.fillStyle  = b.side==='buy'?'rgba(46,204,113,0.75)':'rgba(231,76,60,0.75)';
+      hmCtx.fill();
+      hmCtx.strokeStyle= b.side==='buy'?'#27ae60':'#c0392b';
+      hmCtx.lineWidth=1; hmCtx.stroke();
+    });
+  }
+
+  // ── BID LINE ───────────────────────────────────────────────────────
+  if(bestBid>0){
+    const by=p2y(bestBid)+ROW_H/2;
+    if(by>=0&&by<=H){
+      hmCtx.strokeStyle='rgba(46,204,113,0.8)';
+      hmCtx.lineWidth=1; hmCtx.setLineDash([3,2]);
+      hmCtx.beginPath(); hmCtx.moveTo(0,by); hmCtx.lineTo(W,by); hmCtx.stroke();
+      hmCtx.setLineDash([]);
+    }
+  }
+
+  // ── ASK LINE ───────────────────────────────────────────────────────
+  if(bestAsk>0){
+    const ay=p2y(bestAsk)+ROW_H/2;
+    if(ay>=0&&ay<=H){
+      hmCtx.strokeStyle='rgba(231,76,60,0.9)';
+      hmCtx.lineWidth=1.5; hmCtx.setLineDash([3,2]);
+      hmCtx.beginPath(); hmCtx.moveTo(0,ay); hmCtx.lineTo(W,ay); hmCtx.stroke();
+      hmCtx.setLineDash([]);
+      badge(hmCtx,'ASK '+bestAsk.toFixed(2),W-75,ay,'#c0392b','#fff');
+    }
+  }
+
+  // ── LTP LINE ───────────────────────────────────────────────────────
+  const ltpY = p2y(ltp)+ROW_H/2;
+  hmCtx.strokeStyle='#f39c12';
+  hmCtx.lineWidth=2; hmCtx.setLineDash([5,3]);
+  hmCtx.beginPath(); hmCtx.moveTo(0,ltpY); hmCtx.lineTo(W,ltpY); hmCtx.stroke();
+  hmCtx.setLineDash([]);
+  badge(hmCtx,ltp.toFixed(2),W-68,ltpY,'#f39c12','#000');
+
+  renderPriceAxis(ltp,bestBid,bestAsk);
+  renderTimeAxis(drawTicks,W);
+  renderVolProfile(drawTicks);
+}
+
+function badge(ctx,label,x,y,bg,fg){
+  ctx.font='bold 9px monospace';
+  const tw=ctx.measureText(label).width;
+  ctx.fillStyle=bg; ctx.fillRect(x,y-7,tw+8,15);
+  ctx.fillStyle=fg; ctx.fillText(label,x+4,y+4);
+}
+
+// ── Price Axis ────────────────────────────────────────────────────────
+function renderPriceAxis(ltp,bid,ask){
+  const H=canvasH();
+  paCtx.fillStyle='#111318'; paCtx.fillRect(0,0,PA_W,H);
+
+  for(let r=0;r<axisRows;r++){
+    const price = snap(axisTop - r*tickSize);
+    const y     = r*ROW_H;
+    const isLtp = Math.abs(price-ltp)<tickSize*0.6;
+    const isAsk = ask>0 && Math.abs(price-ask)<tickSize*0.6;
+    const isBid = bid>0 && Math.abs(price-bid)<tickSize*0.6;
+
+    if(isLtp){
+      paCtx.fillStyle='#f39c12'; paCtx.fillRect(0,y,PA_W,ROW_H);
+      paCtx.fillStyle='#000';
+    } else if(isAsk){
+      paCtx.fillStyle='rgba(231,76,60,0.3)'; paCtx.fillRect(0,y,PA_W,ROW_H);
+      paCtx.fillStyle='#e74c3c';
+    } else if(isBid){
+      paCtx.fillStyle='rgba(46,204,113,0.2)'; paCtx.fillRect(0,y,PA_W,ROW_H);
+      paCtx.fillStyle='#2ecc71';
+    } else {
+      paCtx.fillStyle = price>ask+tickSize ? 'rgba(180,40,40,0.5)'
+                      : price<bid-tickSize  ? 'rgba(40,80,200,0.5)'
+                      : '#4a5268';
+    }
+
+    if(r%5===0||isLtp||isAsk||isBid){
+      paCtx.font = isLtp?'bold 9px monospace':'9px monospace';
+      paCtx.fillText(price.toFixed(2), 3, y+ROW_H-3);
+    }
+    if(r%5===0){
+      paCtx.strokeStyle='rgba(26,29,46,0.4)'; paCtx.lineWidth=1;
+      paCtx.beginPath(); paCtx.moveTo(0,y); paCtx.lineTo(PA_W,y); paCtx.stroke();
+    }
+  }
+  paCtx.fillStyle='rgba(74,82,104,0.5)'; paCtx.font='8px monospace';
+  paCtx.fillText('↕ drag to pan',3,10);
+}
+
+// ── Time Axis ─────────────────────────────────────────────────────────
+function renderTimeAxis(drawTicks,W){
+  taCtx.fillStyle='#111318'; taCtx.fillRect(0,0,W,TA_H);
+  if(!drawTicks.length) return;
+  const every = Math.max(1, Math.floor(70/colW));
+  taCtx.font='8px monospace'; taCtx.fillStyle='#4a5268';
+  drawTicks.forEach((tick,ci)=>{
+    if(ci%every!==0) return;
+    const x = ci*colW;
+    const d = new Date(tick.time);
+    const lb= d.toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit',hour12:false});
+    taCtx.strokeStyle='rgba(26,29,46,0.6)'; taCtx.lineWidth=1;
+    taCtx.beginPath(); taCtx.moveTo(x,0); taCtx.lineTo(x,TA_H); taCtx.stroke();
+    taCtx.fillStyle='#4a5268'; taCtx.fillText(lb,x+2,13);
   });
-  c.style.height = (rows.length*CELL_H)+'px';
+  // NOW
+  taCtx.fillStyle='#f39c12'; taCtx.font='bold 8px monospace';
+  taCtx.fillText('NOW',W-30,13);
 }
 
-// ── Volume profile ────────────────────────────────────────────────
-function renderVolProfile(rows) {
-  const W = vpCv.width || 56;
-  const H = rows.length * CELL_H;
-  if (vpCv.height !== H) vpCv.height = H;
-
-  vpCtx.fillStyle = '#13141a';
-  vpCtx.fillRect(0,0,W,H);
-
-  const maxVol = Math.max(...rows.map(r=>(r.totalBidQty||0)+(r.totalAskQty||0)),1);
-  rows.forEach((row,i) => {
-    const total = (row.totalBidQty||0)+(row.totalAskQty||0);
-    const bW  = Math.floor((total/maxVol)*(W-4));
-    const bFr = total>0 ? (row.totalBidQty||0)/total : .5;
-    const y   = i*CELL_H;
-    vpCtx.fillStyle = 'rgba(60,120,220,.7)';
-    vpCtx.fillRect(2,y+3,Math.floor(bW*bFr),CELL_H-6);
-    vpCtx.fillStyle = 'rgba(220,60,50,.7)';
-    vpCtx.fillRect(2+Math.floor(bW*bFr),y+3,bW-Math.floor(bW*bFr),CELL_H-6);
+// ── Volume Profile ────────────────────────────────────────────────────
+function renderVolProfile(drawTicks){
+  const H=vpCv.height; if(H<1) return;
+  vpCtx.fillStyle='#111318'; vpCtx.fillRect(0,0,VP_W,H);
+  const tot=new Map();
+  drawTicks.forEach(tick=>{
+    tick.bidMap.forEach((v,p)=>{ const t=tot.get(p)||{b:0,a:0}; t.b+=v; tot.set(p,t); });
+    tick.askMap.forEach((v,p)=>{ const t=tot.get(p)||{b:0,a:0}; t.a+=v; tot.set(p,t); });
+  });
+  const mx=Math.max(...[...tot.values()].map(t=>t.b+t.a),1);
+  tot.forEach((t,price)=>{
+    const r=p2row(price); if(r<0||r>=axisRows) return;
+    const y=r*ROW_H, tw=t.b+t.a;
+    const bw=Math.floor((tw/mx)*(VP_W-4));
+    const bf=tw>0?t.b/tw:0.5;
+    vpCtx.fillStyle='rgba(50,100,230,0.6)';
+    vpCtx.fillRect(2,y,Math.floor(bw*bf),ROW_H-1);
+    vpCtx.fillStyle='rgba(210,40,40,0.6)';
+    vpCtx.fillRect(2+Math.floor(bw*bf),y,bw-Math.floor(bw*bf),ROW_H-1);
   });
 }
 
-// ── Topbar + indicators ───────────────────────────────────────────
-function updateTopbar(d) {
-  const ltp = d.ltp;
-  document.getElementById('symLbl').textContent = d.symbol||String(d.token);
-  const ltpEl = document.getElementById('ltpVal');
-  ltpEl.textContent = ltp!=null ? ltp.toFixed(2) : '—';
-  if (prevLtp!=null) ltpEl.className = 'stat-value'+(ltp>prevLtp?' up':ltp<prevLtp?' dn':'');
-  prevLtp = ltp;
-  document.getElementById('spdVal').textContent = d.spread!=null ? d.spread.toFixed(2) : '—';
-  const dlt = d.cumulativeDelta||0;
-  const dEl = document.getElementById('dltVal');
-  dEl.textContent = (dlt>0?'+':'')+fmtQ(dlt);
-  dEl.className = 'stat-value '+(dlt>=0?'up':'dn');
-  document.getElementById('ofiD').textContent  = d.ofi!=null ? d.ofi.toFixed(1) : '—';
-  document.getElementById('vpinD').textContent = d.vpin!=null ? (d.vpin*100).toFixed(1)+'%' : '—';
+// ── Controls ──────────────────────────────────────────────────────────
+function setTF(m){
+  TF=m;
+  ['1','5','15','60'].forEach(t=>document.getElementById('tf'+t).classList.toggle('on',parseInt(t)===m));
+  dirty=true;
+}
+function colZoom(d){ colW=Math.max(2,Math.min(40,colW+d)); dirty=true; }
+function rowZoom(d){ ROW_H=Math.max(4,Math.min(28,ROW_H+d)); dirty=true; }
+function recenter(){ if(latestSnap){initAxis(latestSnap.ltp);dirty=true;} }
+function toggleCandles(){ showCandles=!showCandles; document.getElementById('togCandle').classList.toggle('on',showCandles); dirty=true; }
+function toggleBubbles(){ showBubbles=!showBubbles; document.getElementById('togBubble').classList.toggle('on',showBubbles); dirty=true; }
 
-  // Kite connected indicator
-  if (d.bestBid > 0 || d.bestAsk > 0) setBadge('kiteBadge','● KITE LIVE','live');
+// ── Drag price axis ───────────────────────────────────────────────────
+let paDrag=false, paDY0=0, paTop0=0;
+document.getElementById('priceAxisDiv').addEventListener('mousedown',e=>{
+  paDrag=true; paDY0=e.clientY; paTop0=axisTop||0;
+});
+window.addEventListener('mousemove',e=>{
+  if(!paDrag||axisTop===null) return;
+  axisTop=snap(paTop0 + Math.round((e.clientY-paDY0)/ROW_H)*tickSize);
+  dirty=true;
+});
+window.addEventListener('mouseup',()=>{ paDrag=false; });
+
+// ── Scroll zoom ───────────────────────────────────────────────────────
+document.getElementById('hmWrap').addEventListener('wheel',e=>{
+  e.preventDefault();
+  colW=Math.max(2,Math.min(40,colW+(e.deltaY<0?1:-1)));
+  dirty=true;
+},{passive:false});
+
+// ── Tooltip ───────────────────────────────────────────────────────────
+hmCv.addEventListener('mousemove',e=>{
+  if(!latestSnap||axisTop===null) return;
+  const rect=hmCv.getBoundingClientRect();
+  const mx=e.clientX-rect.left, my=e.clientY-rect.top;
+  const r=Math.floor(my/ROW_H);
+  if(r<0||r>=axisRows) return;
+  const price=snap(axisTop-r*tickSize);
+  const visCols=Math.max(1,Math.floor(hmCv.width/colW));
+  const startI=Math.max(0,tickCols.length-visCols);
+  const ci=Math.floor(mx/colW);
+  const tick=tickCols[startI+ci];
+  const tip=document.getElementById('tip');
+  const ltp=latestSnap.ltp;
+  const zone=price>(latestSnap.bestAsk||ltp)?'📈 Ask Zone':price<(latestSnap.bestBid||ltp)?'📉 Bid Zone':'🎯 Spread';
+  let html=`<b style="color:#fff">₹${price.toFixed(2)}</b> <span style="color:var(--dim)">${zone}</span><br>`;
+  if(tick){
+    const b=tick.bidMap.get(price)||0, a=tick.askMap.get(price)||0;
+    if(b||a) html+=`Bid:<b style="color:#4f9cff"> ${fmtQ(b)}</b>  Ask:<b style="color:#e74c3c"> ${fmtQ(a)}</b><br>`;
+    html+=`<span style="color:var(--dim);font-size:8px">${new Date(tick.time).toLocaleTimeString('en-IN',{hour12:false})}</span>`;
+    if(tick.largeSet.has(price))   html+='<br><span style="color:#f39c12">⚡ Large Order</span>';
+    if(tick.icebergSet.has(price)) html+='<br><span style="color:#06b6d4">🧊 Iceberg</span>';
+    if(tick.cancelSet.has(price))  html+='<br><span style="color:#9b59b6">⚠️ Cancel/Spoof</span>';
+  }
+  tip.innerHTML=html;
+  tip.style.left=Math.min(mx+14,hmCv.width-175)+'px';
+  tip.style.top=Math.min(my+10,hmCv.height-110)+'px';
+  tip.classList.add('vis');
+});
+hmCv.addEventListener('mouseleave',()=>document.getElementById('tip').classList.remove('vis'));
+
+// ── WebSocket ─────────────────────────────────────────────────────────
+let ws=null;
+function connectWS(){
+  setBadge('wsBadge','WS ⟳','warn');
+  ws=new WebSocket(`ws://${location.host}/ws/heatmap`);
+  ws.onopen=()=>{
+    setBadge('wsBadge','WS ●','live');
+    const tok=parseInt(document.getElementById('instrTok').value)||256265;
+    ws.send(JSON.stringify({action:'subscribe',token:tok}));
+  };
+  ws.onmessage=e=>{
+    try{
+      const msg=JSON.parse(e.data);
+      if(msg.type==='HEATMAP_UPDATE'){
+        latestSnap=msg; frameCount++;
+        ingestFrame(msg);
+        updateUI(msg);
+      } else if(msg.type==='SIGNAL'){
+        (msg.signals||[]).forEach(addSignal);
+      }
+    }catch(ex){console.error(ex);}
+  };
+  ws.onclose=()=>{setBadge('wsBadge','WS ✕','dead');setTimeout(connectWS,3000);};
+  ws.onerror=()=>setBadge('wsBadge','WS ✕','dead');
 }
 
-function updateSidePanel(d) {
-  const ofi  = d.ofi||0;
-  const ofiN = Math.min(1,Math.max(-1,ofi/1000));
-  const ofiP = Math.round((ofiN+1)/2*100);
-  document.getElementById('ofiF').style.width = ofiP+'%';
-  document.getElementById('ofiF').style.background = ofiN>=0?'#3b82f6':'#ef4444';
-  document.getElementById('ofiV').textContent = ofi.toFixed(0);
+// ── Auth ──────────────────────────────────────────────────────────────
+async function setToken(){
+  const t=document.getElementById('tokIn').value.trim();
+  if(!t){alert('Enter access token');return;}
+  const r=await fetch('/api/auth/token',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({accessToken:t})});
+  const d=await r.json();
+  if(d.success) setBadge('kiteBadge','KITE ●','live');
+  else alert(JSON.stringify(d));
+}
+async function fetchStatus(){
+  const r=await fetch('/api/status');
+  const d=await r.json();
+  setBadge('kiteBadge',d.kiteConnected?'KITE ●':'KITE ✕',d.kiteConnected?'live':'dead');
+}
+function subscribeTok(){
+  const tok=parseInt(document.getElementById('instrTok').value);
+  if(ws&&ws.readyState===1) ws.send(JSON.stringify({action:'subscribe',token:tok}));
+  fetch(`/api/subscribe/${tok}`,{method:'POST'});
+}
 
-  const vpin = d.vpin||0;
-  const vpP  = Math.round(vpin*100);
-  document.getElementById('vpinF').style.width = vpP+'%';
-  document.getElementById('vpinF').style.background = vpP>70?'#ef4444':vpP>50?'#d29922':'#3fb950';
-  document.getElementById('vpinV').textContent = vpP.toFixed(1)+'%';
+// ── UI updates ────────────────────────────────────────────────────────
+function updateUI(d){
+  const ltp=d.ltp;
+  document.getElementById('symV').textContent=d.symbol||String(d.token);
+  const le=document.getElementById('ltpV');
+  le.textContent=ltp.toFixed(2);
+  le.className='sv '+(prevLtp?(ltp>prevLtp?'up':ltp<prevLtp?'dn':'neu'):'neu');
+  prevLtp=ltp;
+  document.getElementById('bidV').textContent=(d.bestBid||0).toFixed(2);
+  document.getElementById('askV').textContent=(d.bestAsk||0).toFixed(2);
+  document.getElementById('spdV').textContent=(d.spread||0).toFixed(2);
+  const dl=d.cumulativeDelta||0;
+  const de=document.getElementById('dltV');
+  de.textContent=(dl>0?'+':'')+fmtQ(dl); de.className='sv '+(dl>=0?'up':'dn');
+  document.getElementById('ofiSB').textContent=' '+(d.ofi||0).toFixed(1);
+  document.getElementById('vpinSB').textContent=' '+((d.vpin||0)*100).toFixed(1)+'%';
+  document.getElementById('frmSB').textContent=' '+frameCount;
+  document.getElementById('tckSB').textContent=' '+new Date().toLocaleTimeString('en-IN',{hour12:false});
+  if((d.bestBid||0)>0||(d.bestAsk||0)>0) setBadge('kiteBadge','KITE ●','live');
 
-  const imb = d.imbalance||0;
-  document.getElementById('imbalF').style.width = Math.round((imb+1)/2*100)+'%';
-  document.getElementById('imbalF').style.background = imb>=0?'#3fb950':'#ef4444';
-  document.getElementById('imbalV').textContent = imb.toFixed(3);
-
-  document.getElementById('bBid').textContent = (d.bestBid||0).toFixed(2);
-  document.getElementById('bAsk').textContent = (d.bestAsk||0).toFixed(2);
-  document.getElementById('cumD').textContent  = fmtQ(d.cumulativeDelta||0);
-
-  const now=Date.now();
-  sigTimes = sigTimes.filter(t=>now-t<60000);
-  document.getElementById('sigR').textContent = sigTimes.length;
-
+  const ofi=d.ofi||0;
+  const on=Math.min(1,Math.max(-1,ofi/500));
+  document.getElementById('ofiF').style.width=Math.round((on+1)/2*100)+'%';
+  document.getElementById('ofiF').style.background=on>=0?'#4f9cff':'#e74c3c';
+  document.getElementById('ofiV').textContent=ofi.toFixed(0);
+  const vp=(d.vpin||0)*100;
+  document.getElementById('vpinF').style.width=vp.toFixed(0)+'%';
+  document.getElementById('vpinF').style.background=vp>70?'#e74c3c':vp>50?'#f39c12':'#2ecc71';
+  document.getElementById('vpinV').textContent=vp.toFixed(1)+'%';
+  const ib=d.imbalance||0;
+  document.getElementById('imbalF').style.width=Math.round((ib+1)/2*100)+'%';
+  document.getElementById('imbalF').style.background=ib>=0?'#2ecc71':'#e74c3c';
+  document.getElementById('imbalV').textContent=ib.toFixed(3);
+  document.getElementById('bbV').textContent=(d.bestBid||0).toFixed(2);
+  document.getElementById('baV').textContent=(d.bestAsk||0).toFixed(2);
+  document.getElementById('cdV').textContent=fmtQ(d.cumulativeDelta||0);
+  const now2=Date.now(); sigTimes=sigTimes.filter(t=>now2-t<60000);
+  document.getElementById('srV').textContent=sigTimes.length;
   (d.recentEvents||[]).forEach(addSignal);
 }
 
-// ── Signal log ────────────────────────────────────────────────────
-const SIG_LABELS = {
-  LARGE_BID_ORDER:'🟦 Large Bid', LARGE_ASK_ORDER:'🟥 Large Ask',
-  ICEBERG_BID:'🧊 Iceberg Bid', ICEBERG_ASK:'🧊 Iceberg Ask',
-  LARGE_CANCEL_BID:'⬛ Cancel Bid', LARGE_CANCEL_ASK:'⬛ Cancel Ask',
-  SPOOFING_SUSPECTED:'⚠️ Spoof Alert',
-  ORDER_BREAKDOWN_BID:'📦 Breakdown Bid', ORDER_BREAKDOWN_ASK:'📦 Breakdown Ask',
-  PLACE:'🔵 Place', CANCEL:'🔴 Cancel', ICEBERG_SLICE:'🧊 Iceberg', BREAKDOWN_CHILD:'📦 Breakdown',
+// ── Signals ───────────────────────────────────────────────────────────
+const SIG_MAP={
+  LARGE_BID_ORDER:{l:'🟦 Large Bid',c:''},LARGE_ASK_ORDER:{l:'🟥 Large Ask',c:'red'},
+  ICEBERG_BID:{l:'🧊 Iceberg Bid',c:'cyan'},ICEBERG_ASK:{l:'🧊 Iceberg Ask',c:'cyan'},
+  SPOOFING_SUSPECTED:{l:'⚠️ Spoof',c:'purple'},
+  LARGE_CANCEL_BID:{l:'⬛ Cancel Bid',c:'purple'},LARGE_CANCEL_ASK:{l:'⬛ Cancel Ask',c:'purple'},
+  ORDER_BREAKDOWN_BID:{l:'📦 Breakdown Bid',c:'orange'},ORDER_BREAKDOWN_ASK:{l:'📦 Breakdown Ask',c:'orange'},
 };
-const seenSigs = new Set();
-
-function addSignal(s) {
-  const type = s.signalType||s.type||'UNKNOWN';
-  const key  = type+'|'+(s.price||0).toFixed(2)+'|'+(s.quantity||0);
-  if (seenSigs.has(key)) return; // de-dupe identical signals in same frame
-  seenSigs.add(key);
-  setTimeout(()=>seenSigs.delete(key), 2000);
-
+const seenSig=new Set();
+function addSignal(s){
+  const type=s.signalType||s.type||'';
+  if(!type||type==='PLACE') return;
+  const key=type+'|'+(s.price||0).toFixed(2);
+  if(seenSig.has(key)) return;
+  seenSig.add(key); setTimeout(()=>seenSig.delete(key),3000);
   sigCount++; sigTimes.push(Date.now());
-  document.getElementById('sigCnt').textContent = '('+sigCount+')';
-
-  const log  = document.getElementById('sigLog');
-  const item = document.createElement('div');
-  item.className = 'si '+type;
-  const time = new Date().toLocaleTimeString('en-IN',{hour12:false});
-  const desc = s.description || ((SIG_LABELS[type]||type)+' @ ₹'+(s.price||0).toFixed(2)+' × '+fmtQ(s.quantity||0));
-  item.innerHTML = `
-    <div class="si-hdr"><span class="si-t">${SIG_LABELS[type]||type}</span><span class="si-ts">${time}</span></div>
-    <div class="si-d">${desc}</div>`;
-  log.insertBefore(item, log.firstChild);
-  while (log.children.length > MAX_SIGS) log.removeChild(log.lastChild);
+  document.getElementById('scnt').textContent='('+sigCount+')';
+  const info=SIG_MAP[type]||{l:type,c:''};
+  const log=document.getElementById('sigLog');
+  const el=document.createElement('div');
+  el.className='si '+info.c;
+  const ts=new Date().toLocaleTimeString('en-IN',{hour12:false});
+  el.innerHTML=`<div class="si-h"><span class="si-t">${info.l}</span><span class="si-ts">${ts}</span></div>
+    <div class="si-d">${s.description||(info.l+' @ ₹'+(s.price||0).toFixed(2)+' × '+fmtQ(s.quantity||0))}</div>`;
+  log.insertBefore(el,log.firstChild);
+  while(log.children.length>MAX_SIGS) log.removeChild(log.lastChild);
 }
 
-// ── Tooltip ───────────────────────────────────────────────────────
-canvas.addEventListener('mousemove', e => {
-  if (!rendered||!rendered.rows) return;
-  const rect = canvas.getBoundingClientRect();
-  const x = e.clientX-rect.left, y = e.clientY-rect.top;
-  const rIdx = Math.floor(y/CELL_H);
-  const row  = rendered.rows[rIdx];
-  if (!row||!row.cells) return;
-  const cIdx = Math.floor(x/(canvas.width/row.cells.length));
-  const cell = row.cells[cIdx];
-  if (!cell) return;
-  const flags = [];
-  if (cell.largeOrderPresent) flags.push('⚡ Large');
-  if (cell.icebergPresent)    flags.push('🧊 Iceberg');
-  if (cell.cancellationPresent) flags.push('❌ Cancel');
-  if (cell.spoofingAlert)     flags.push('⚠️ Spoof');
-  const tip = document.getElementById('tooltip');
-  tip.innerHTML = `<b style="color:var(--white)">₹${row.price.toFixed(2)}</b><br>
-    Bid: <span style="color:#60a5fa">${fmtQ(cell.bidQuantity)}</span>  Ask: <span style="color:#f87171">${fmtQ(cell.askQuantity)}</span>
-    ${flags.length?'<br>'+flags.join(' · '):''}`;
-  tip.style.left = Math.min(x+12,canvas.width-180)+'px';
-  tip.style.top  = (y+12)+'px';
-  tip.classList.add('vis');
-});
-canvas.addEventListener('mouseleave', ()=> document.getElementById('tooltip').classList.remove('vis'));
+function setBadge(id,t,c){const e=document.getElementById(id);e.textContent=t;e.className='badge '+c;}
+function fmtQ(n){if(!n)return'0';const a=Math.abs(n);if(a>=1e7)return(n/1e7).toFixed(1)+'Cr';if(a>=1e5)return(n/1e5).toFixed(1)+'L';if(a>=1e3)return(n/1e3).toFixed(1)+'K';return''+n;}
+window.addEventListener('resize',()=>{dirty=true;});
 
-// ── Auth & API ────────────────────────────────────────────────────
-async function setToken() {
-  const tok = document.getElementById('tokenInput').value.trim();
-  if (!tok) { alert('Enter your Kite access token'); return; }
-  const r = await fetch('/api/auth/token',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({accessToken:tok})});
-  const d = await r.json();
-  if (d.success) { setBadge('kiteBadge','● KITE LIVE','live'); addSignal({type:'PLACE',price:0,quantity:0,description:'Kite connected ✓'}); }
-  else alert('Error: '+JSON.stringify(d));
-}
-
-async function fetchStatus() {
-  const r = await fetch('/api/status');
-  const d = await r.json();
-  setBadge('kiteBadge', d.kiteConnected?'● KITE LIVE':'✕ KITE ✕', d.kiteConnected?'live':'conn');
-  addSignal({type:'PLACE',price:0,quantity:0,description:`WS clients:${d.wsClients} msgs:${d.messagesReceived} tokens:${d.trackedTokens}`});
-}
-
-function subscribeTok() {
-  const tok = parseInt(document.getElementById('instrToken').value);
-  if (!tok) { alert('Enter instrument token'); return; }
-  if (ws&&ws.readyState===1) ws.send(JSON.stringify({action:'subscribe',token:tok}));
-  fetch(`/api/subscribe/${tok}`,{method:'POST'}).then(r=>r.json()).then(d=>
-    addSignal({type:'PLACE',price:0,quantity:0,description:'Subscribed to '+tok}));
-}
-
-// ── Utils ─────────────────────────────────────────────────────────
-function setBadge(id,txt,cls){const e=document.getElementById(id);e.textContent=txt;e.className='badge '+cls;}
-function fmtQ(n){if(!n)return'0';const a=Math.abs(n);if(a>=1e7)return(n/1e7).toFixed(2)+'Cr';if(a>=1e5)return(n/1e5).toFixed(2)+'L';if(a>=1e3)return(n/1e3).toFixed(1)+'K';return String(n);}
-
-window.addEventListener('resize',()=>{ if(rendered) renderFrame(rendered); });
-
-// ── Bootstrap ─────────────────────────────────────────────────────
 connectWS();
-startRenderLoop();
+startLoop();
 fetchStatus();
-
-setTimeout(()=>{
-  if (!pending) addSignal({type:'PLACE',price:0,quantity:0,
-    description:'App started. Kite data will appear when market opens (9:15 AM IST) or after you set the access token.'});
-}, 2000);
 </script>
 </body>
 </html>
