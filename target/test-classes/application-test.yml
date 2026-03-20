@@ -1,0 +1,17 @@
+kite:
+  api-key: test-key
+  api-secret: test-secret
+  access-token: test-token
+  subscribed-tokens:
+    - 256265
+
+algorithm:
+  large-order:
+    rolling-window-size: 10
+    z-score-threshold: 2.0
+    min-quantity-threshold: 10
+
+heatmap:
+  price-levels: 10
+  time-columns: 20
+  update-interval-ms: 1000

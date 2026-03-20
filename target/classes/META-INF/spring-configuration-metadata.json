@@ -1,0 +1,207 @@
+{
+  "groups": [
+    {
+      "name": "algorithm",
+      "type": "com.orderflow.heatmap.config.AlgorithmProperties",
+      "sourceType": "com.orderflow.heatmap.config.AlgorithmProperties"
+    },
+    {
+      "name": "algorithm.cancellation",
+      "type": "com.orderflow.heatmap.config.AlgorithmProperties$CancellationConfig",
+      "sourceType": "com.orderflow.heatmap.config.AlgorithmProperties",
+      "sourceMethod": "public com.orderflow.heatmap.config.AlgorithmProperties.CancellationConfig getCancellation() "
+    },
+    {
+      "name": "algorithm.iceberg",
+      "type": "com.orderflow.heatmap.config.AlgorithmProperties$IcebergConfig",
+      "sourceType": "com.orderflow.heatmap.config.AlgorithmProperties",
+      "sourceMethod": "public com.orderflow.heatmap.config.AlgorithmProperties.IcebergConfig getIceberg() "
+    },
+    {
+      "name": "algorithm.large-order",
+      "type": "com.orderflow.heatmap.config.AlgorithmProperties$LargeOrderConfig",
+      "sourceType": "com.orderflow.heatmap.config.AlgorithmProperties",
+      "sourceMethod": "public com.orderflow.heatmap.config.AlgorithmProperties.LargeOrderConfig getLargeOrder() "
+    },
+    {
+      "name": "algorithm.ofi",
+      "type": "com.orderflow.heatmap.config.AlgorithmProperties$OfiConfig",
+      "sourceType": "com.orderflow.heatmap.config.AlgorithmProperties",
+      "sourceMethod": "public com.orderflow.heatmap.config.AlgorithmProperties.OfiConfig getOfi() "
+    },
+    {
+      "name": "algorithm.vpin",
+      "type": "com.orderflow.heatmap.config.AlgorithmProperties$VpinConfig",
+      "sourceType": "com.orderflow.heatmap.config.AlgorithmProperties",
+      "sourceMethod": "public com.orderflow.heatmap.config.AlgorithmProperties.VpinConfig getVpin() "
+    },
+    {
+      "name": "heatmap",
+      "type": "com.orderflow.heatmap.config.HeatmapProperties",
+      "sourceType": "com.orderflow.heatmap.config.HeatmapProperties"
+    },
+    {
+      "name": "kite",
+      "type": "com.orderflow.heatmap.config.KiteProperties",
+      "sourceType": "com.orderflow.heatmap.config.KiteProperties"
+    }
+  ],
+  "properties": [
+    {
+      "name": "algorithm.cancellation.confirmation-window-ms",
+      "type": "java.lang.Long",
+      "sourceType": "com.orderflow.heatmap.config.AlgorithmProperties$CancellationConfig"
+    },
+    {
+      "name": "algorithm.cancellation.min-track-size",
+      "type": "java.lang.Integer",
+      "sourceType": "com.orderflow.heatmap.config.AlgorithmProperties$CancellationConfig"
+    },
+    {
+      "name": "algorithm.cancellation.spoof-detection-threshold-ms",
+      "type": "java.lang.Long",
+      "sourceType": "com.orderflow.heatmap.config.AlgorithmProperties$CancellationConfig"
+    },
+    {
+      "name": "algorithm.iceberg.min-replenishments",
+      "type": "java.lang.Integer",
+      "sourceType": "com.orderflow.heatmap.config.AlgorithmProperties$IcebergConfig"
+    },
+    {
+      "name": "algorithm.iceberg.replenishment-window-ms",
+      "type": "java.lang.Long",
+      "sourceType": "com.orderflow.heatmap.config.AlgorithmProperties$IcebergConfig"
+    },
+    {
+      "name": "algorithm.iceberg.size-variation-tolerance",
+      "type": "java.lang.Double",
+      "sourceType": "com.orderflow.heatmap.config.AlgorithmProperties$IcebergConfig"
+    },
+    {
+      "name": "algorithm.large-order.breakdown-detection-window-ms",
+      "type": "java.lang.Long",
+      "sourceType": "com.orderflow.heatmap.config.AlgorithmProperties$LargeOrderConfig"
+    },
+    {
+      "name": "algorithm.large-order.breakdown-price-tolerance",
+      "type": "java.lang.Integer",
+      "sourceType": "com.orderflow.heatmap.config.AlgorithmProperties$LargeOrderConfig"
+    },
+    {
+      "name": "algorithm.large-order.min-quantity-threshold",
+      "type": "java.lang.Integer",
+      "sourceType": "com.orderflow.heatmap.config.AlgorithmProperties$LargeOrderConfig"
+    },
+    {
+      "name": "algorithm.large-order.rolling-window-size",
+      "type": "java.lang.Integer",
+      "sourceType": "com.orderflow.heatmap.config.AlgorithmProperties$LargeOrderConfig"
+    },
+    {
+      "name": "algorithm.large-order.z-score-threshold",
+      "type": "java.lang.Double",
+      "sourceType": "com.orderflow.heatmap.config.AlgorithmProperties$LargeOrderConfig"
+    },
+    {
+      "name": "algorithm.ofi.depth-levels",
+      "type": "java.lang.Integer",
+      "sourceType": "com.orderflow.heatmap.config.AlgorithmProperties$OfiConfig"
+    },
+    {
+      "name": "algorithm.ofi.ema-alpha",
+      "type": "java.lang.Double",
+      "sourceType": "com.orderflow.heatmap.config.AlgorithmProperties$OfiConfig"
+    },
+    {
+      "name": "algorithm.ofi.level-weight-decay",
+      "type": "java.lang.Double",
+      "sourceType": "com.orderflow.heatmap.config.AlgorithmProperties$OfiConfig"
+    },
+    {
+      "name": "algorithm.vpin.alert-threshold",
+      "type": "java.lang.Double",
+      "sourceType": "com.orderflow.heatmap.config.AlgorithmProperties$VpinConfig"
+    },
+    {
+      "name": "algorithm.vpin.bucket-size-fraction",
+      "type": "java.lang.Double",
+      "sourceType": "com.orderflow.heatmap.config.AlgorithmProperties$VpinConfig"
+    },
+    {
+      "name": "algorithm.vpin.rolling-window-buckets",
+      "type": "java.lang.Integer",
+      "sourceType": "com.orderflow.heatmap.config.AlgorithmProperties$VpinConfig"
+    },
+    {
+      "name": "heatmap.default-tick-size",
+      "type": "java.lang.Double",
+      "sourceType": "com.orderflow.heatmap.config.HeatmapProperties"
+    },
+    {
+      "name": "heatmap.heat-decay-factor",
+      "type": "java.lang.Double",
+      "sourceType": "com.orderflow.heatmap.config.HeatmapProperties"
+    },
+    {
+      "name": "heatmap.normalization-window",
+      "type": "java.lang.Integer",
+      "sourceType": "com.orderflow.heatmap.config.HeatmapProperties"
+    },
+    {
+      "name": "heatmap.price-levels",
+      "type": "java.lang.Integer",
+      "sourceType": "com.orderflow.heatmap.config.HeatmapProperties"
+    },
+    {
+      "name": "heatmap.time-columns",
+      "type": "java.lang.Integer",
+      "sourceType": "com.orderflow.heatmap.config.HeatmapProperties"
+    },
+    {
+      "name": "heatmap.update-interval-ms",
+      "type": "java.lang.Long",
+      "sourceType": "com.orderflow.heatmap.config.HeatmapProperties"
+    },
+    {
+      "name": "kite.access-token",
+      "type": "java.lang.String",
+      "sourceType": "com.orderflow.heatmap.config.KiteProperties"
+    },
+    {
+      "name": "kite.api-key",
+      "type": "java.lang.String",
+      "sourceType": "com.orderflow.heatmap.config.KiteProperties"
+    },
+    {
+      "name": "kite.api-secret",
+      "type": "java.lang.String",
+      "sourceType": "com.orderflow.heatmap.config.KiteProperties"
+    },
+    {
+      "name": "kite.base-url",
+      "type": "java.lang.String",
+      "sourceType": "com.orderflow.heatmap.config.KiteProperties"
+    },
+    {
+      "name": "kite.login-url",
+      "type": "java.lang.String",
+      "sourceType": "com.orderflow.heatmap.config.KiteProperties"
+    },
+    {
+      "name": "kite.request-token",
+      "type": "java.lang.String",
+      "sourceType": "com.orderflow.heatmap.config.KiteProperties"
+    },
+    {
+      "name": "kite.subscribed-tokens",
+      "type": "java.util.List<java.lang.Long>",
+      "sourceType": "com.orderflow.heatmap.config.KiteProperties"
+    },
+    {
+      "name": "kite.ticker-url",
+      "type": "java.lang.String",
+      "sourceType": "com.orderflow.heatmap.config.KiteProperties"
+    }
+  ],
+  "hints": []
+}
