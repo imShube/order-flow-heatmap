@@ -1,0 +1,119 @@
+spring:
+  application:
+    name: order-flow-heatmap
+  cache:
+    type: caffeine
+    caffeine:
+      spec: maximumSize=10000,expireAfterWrite=5m
+
+server:
+  port: 8080
+  servlet:
+    context-path: /
+
+# Zerodha Kite Connect Configuration
+kite:
+  api-key: YOUR_API_KEY_HERE
+  api-secret: YOUR_API_SECRET_HERE
+  access-token: ""                  # Set after login; or use kite.zerodha.com to get it
+  ticker-url: wss://ws.kite.trade/
+  login-url: https://kite.zerodha.com/connect/login
+  base-url: https://api.kite.trade
+  request-token: ""                 # Set from redirect URL after OAuth
+  # Instruments to subscribe (NSE tokens)
+  # NIFTY 50: 256265, RELIANCE: 738561, INFY: 408065, TCS: 2953217
+  subscribed-tokens:
+    - 256265
+    - 738561
+    - 408065
+
+# Algorithm Configuration (based on trading research papers)
+algorithm:
+  # Large Order Detection - based on Rolling Z-Score method
+  large-order:
+    # Window size for rolling statistics (Madhavan 2002 recommends 50-200 ticks)
+    rolling-window-size: 100
+    # Z-score threshold: orders beyond this are "large" (3.0 = top 0.13%)
+    z-score-threshold: 3.0
+    # Minimum quantity to even consider as potentially large
+    min-quantity-threshold: 500
+    # Time window (ms) to detect broken-down orders (TWAP/VWAP decomposition)
+    breakdown-detection-window-ms: 30000
+    # Price tolerance (ticks) for breakdown clustering
+    breakdown-price-tolerance: 2
+
+  # Cancellation Detection
+  cancellation:
+    # How long to track an order before confirming cancellation vs execution
+    confirmation-window-ms: 2000
+    # Min size of order to track for cancellations
+    min-track-size: 200
+    # Spoofing detection: cancellation within this time = potential spoof (ms)
+    spoof-detection-threshold-ms: 5000
+
+  # Iceberg Order Detection - based on Hautsch & Huang (2011)
+  iceberg:
+    # Min number of replenishments to confirm iceberg
+    min-replenishments: 3
+    # Max size variation between slices (as fraction of first slice)
+    size-variation-tolerance: 0.15
+    # Time window for replenishment detection (ms)
+    replenishment-window-ms: 60000
+
+  # Order Flow Imbalance (OFI) - Cont, Kukanov & Stoikov (2014)
+  ofi:
+    # Number of levels to include in multi-level OFI (1-5)
+    depth-levels: 5
+    # Weight decay for deeper levels (lambda in Cont et al.)
+    level-weight-decay: 0.5
+    # EMA alpha for smoothing OFI signal
+    ema-alpha: 0.1
+
+  # VPIN - Easley, López de Prado, O'Hara (2012)
+  vpin:
+    # Volume bucket size (fraction of daily volume)
+    bucket-size-fraction: 0.01
+    # Number of buckets in rolling window
+    rolling-window-buckets: 50
+    # VPIN alert threshold (0.7 = high toxic flow)
+    alert-threshold: 0.7
+
+# Heatmap Configuration
+heatmap:
+  # Number of price levels above and below current price
+  price-levels: 50
+  # Tick size for price bucketing (set to instrument's tick size)
+  default-tick-size: 0.05
+  # Number of time columns in the heatmap
+  time-columns: 200
+  # Update frequency (ms)
+  update-interval-ms: 100
+  # Heat decay factor per time column (0.95 = 5% decay)
+  heat-decay-factor: 0.95
+  # Color intensity normalization window (time columns)
+  normalization-window: 50
+
+# WebSocket Configuration
+websocket:
+  # Heartbeat interval for client connections (ms)
+  heartbeat-interval-ms: 10000
+  # Max sessions
+  max-sessions: 100
+  # Broadcast buffer size
+  buffer-size: 65536
+
+logging:
+  level:
+    com.orderflow: DEBUG
+    okhttp3: WARN
+  pattern:
+    console: "%d{HH:mm:ss.SSS} [%thread] %-5level %logger{36} - %msg%n"
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics
+  endpoint:
+    health:
+      show-details: always

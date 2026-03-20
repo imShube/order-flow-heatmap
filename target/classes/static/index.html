@@ -1,0 +1,1085 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Order Flow Heatmap — Zerodha</title>
+<style>
+  :root {
+    --bg: #0d0d0f;
+    --panel: #13141a;
+    --border: #1e2030;
+    --text: #c9d1d9;
+    --text-dim: #6e7681;
+    --accent: #58a6ff;
+    --green: #3fb950;
+    --red: #f85149;
+    --orange: #d29922;
+    --purple: #bc8cff;
+    --white: #e6edf3;
+
+    /* Bid colors (blue spectrum) */
+    --bid-1: rgba(30,80,200,0.15);
+    --bid-2: rgba(30,80,220,0.35);
+    --bid-3: rgba(40,100,240,0.55);
+    --bid-4: rgba(60,120,255,0.75);
+    --bid-5: rgba(80,140,255,0.92);
+
+    /* Ask colors (red spectrum) */
+    --ask-1: rgba(200,40,40,0.15);
+    --ask-2: rgba(220,50,40,0.35);
+    --ask-3: rgba(240,60,40,0.55);
+    --ask-4: rgba(255,70,50,0.75);
+    --ask-5: rgba(255,90,60,0.92);
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'SF Mono', 'Fira Code', 'Consolas', monospace;
+    font-size: 11px;
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    overflow: hidden;
+  }
+
+  /* ── Top Bar ───────────────────────────────────────────── */
+  .topbar {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 8px 16px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  .topbar h1 {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--white);
+    letter-spacing: 0.5px;
+  }
+  .badge {
+    padding: 2px 7px;
+    border-radius: 3px;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.5px;
+  }
+  .badge.live   { background: rgba(63,185,80,0.2); color: var(--green); }
+  .badge.warn   { background: rgba(248,81,73,0.2);  color: var(--red); }
+  .badge.conn   { background: rgba(88,166,255,0.2); color: var(--accent); }
+
+  .stat-block {
+    display: flex;
+    flex-direction: column;
+    margin-left: 12px;
+  }
+  .stat-label { font-size: 9px; color: var(--text-dim); text-transform: uppercase; }
+  .stat-value { font-size: 13px; font-weight: 700; color: var(--white); }
+  .stat-value.green { color: var(--green); }
+  .stat-value.red   { color: var(--red); }
+
+  .spacer { flex: 1; }
+
+  .auth-section { display: flex; gap: 8px; align-items: center; }
+  input.token-input {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 4px 8px;
+    border-radius: 4px;
+    font-family: inherit;
+    font-size: 10px;
+    width: 220px;
+  }
+  button {
+    background: var(--accent);
+    color: #000;
+    border: none;
+    padding: 4px 10px;
+    border-radius: 4px;
+    cursor: pointer;
+    font-family: inherit;
+    font-size: 10px;
+    font-weight: 700;
+  }
+  button:hover { opacity: 0.85; }
+  button.secondary {
+    background: var(--border);
+    color: var(--text);
+  }
+
+  /* ── Main layout ────────────────────────────────────────── */
+  .main {
+    display: flex;
+    flex: 1;
+    overflow: hidden;
+  }
+
+  /* ── Heatmap Canvas Area ────────────────────────────────── */
+  .heatmap-container {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    position: relative;
+  }
+
+  .chart-area {
+    flex: 1;
+    display: flex;
+    overflow: hidden;
+  }
+
+  /* Price axis (left side) */
+  .price-axis {
+    width: 70px;
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    border-right: 1px solid var(--border);
+    overflow: hidden;
+    background: var(--panel);
+  }
+  .price-axis-header {
+    height: 28px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 9px;
+    color: var(--text-dim);
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  .price-labels {
+    flex: 1;
+    overflow: hidden;
+    position: relative;
+  }
+  .price-label {
+    height: 18px;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    padding-right: 6px;
+    font-size: 10px;
+    color: var(--text-dim);
+    position: absolute;
+    width: 100%;
+  }
+  .price-label.current-price {
+    color: var(--orange);
+    font-weight: 700;
+  }
+  .price-label.large-order { color: var(--accent); }
+
+  /* Heatmap canvas wrapper */
+  .canvas-wrapper {
+    flex: 1;
+    overflow: hidden;
+    position: relative;
+  }
+
+  canvas#heatmap {
+    display: block;
+    cursor: crosshair;
+  }
+
+  /* LTP line overlay */
+  .ltp-overlay {
+    position: absolute;
+    right: 0;
+    left: 0;
+    height: 2px;
+    background: var(--orange);
+    pointer-events: none;
+    box-shadow: 0 0 6px var(--orange);
+  }
+
+  /* Signal tooltip */
+  .tooltip {
+    position: absolute;
+    background: rgba(20,22,30,0.95);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 8px 12px;
+    font-size: 10px;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.15s;
+    z-index: 100;
+    max-width: 260px;
+  }
+  .tooltip.visible { opacity: 1; }
+
+  /* ── Volume Profile (right panel) ──────────────────────── */
+  .volume-profile {
+    width: 60px;
+    flex-shrink: 0;
+    border-left: 1px solid var(--border);
+    overflow: hidden;
+    background: var(--panel);
+    display: flex;
+    flex-direction: column;
+  }
+  .volume-profile-header {
+    height: 28px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 9px;
+    color: var(--text-dim);
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  canvas#volumeProfile {
+    flex: 1;
+    width: 60px;
+  }
+
+  /* ── Right Side Panel ───────────────────────────────────── */
+  .side-panel {
+    width: 240px;
+    flex-shrink: 0;
+    border-left: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    background: var(--panel);
+  }
+
+  .panel-section {
+    border-bottom: 1px solid var(--border);
+    padding: 10px 12px;
+  }
+  .panel-section h3 {
+    font-size: 9px;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    color: var(--text-dim);
+    margin-bottom: 8px;
+  }
+
+  /* Metrics grid */
+  .metric-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+  .metric {
+    display: flex;
+    flex-direction: column;
+  }
+  .metric-label { font-size: 9px; color: var(--text-dim); }
+  .metric-value { font-size: 12px; font-weight: 700; color: var(--white); }
+
+  /* OFI / VPIN bars */
+  .indicator-bar-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 5px;
+  }
+  .indicator-label { width: 40px; font-size: 9px; color: var(--text-dim); }
+  .bar-track {
+    flex: 1;
+    height: 6px;
+    background: var(--bg);
+    border-radius: 3px;
+    overflow: hidden;
+    position: relative;
+  }
+  .bar-fill {
+    height: 100%;
+    border-radius: 3px;
+    transition: width 0.2s, background 0.2s;
+  }
+  .bar-value { font-size: 9px; color: var(--text); width: 36px; text-align: right; }
+
+  /* Signal log */
+  .signal-log {
+    flex: 1;
+    overflow-y: auto;
+    padding: 6px;
+  }
+  .signal-log::-webkit-scrollbar { width: 3px; }
+  .signal-log::-webkit-scrollbar-thumb { background: var(--border); }
+
+  .signal-item {
+    display: flex;
+    flex-direction: column;
+    padding: 5px 6px;
+    border-radius: 4px;
+    margin-bottom: 4px;
+    border-left: 3px solid transparent;
+    animation: slideIn 0.2s ease;
+    background: rgba(255,255,255,0.02);
+  }
+  @keyframes slideIn { from { opacity: 0; transform: translateX(10px); } }
+
+  .signal-item.LARGE_BID_ORDER   { border-color: #3b82f6; }
+  .signal-item.LARGE_ASK_ORDER   { border-color: #ef4444; }
+  .signal-item.ICEBERG_BID       { border-color: #06b6d4; }
+  .signal-item.ICEBERG_ASK       { border-color: #f97316; }
+  .signal-item.SPOOFING_SUSPECTED{ border-color: #a855f7; }
+  .signal-item.LARGE_CANCEL_BID  { border-color: #6366f1; }
+  .signal-item.LARGE_CANCEL_ASK  { border-color: #ec4899; }
+  .signal-item.ORDER_BREAKDOWN_BID { border-color: #22d3ee; }
+  .signal-item.ORDER_BREAKDOWN_ASK { border-color: #fb923c; }
+  .signal-item.VPIN_ALERT        { border-color: #fbbf24; }
+
+  .signal-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .signal-type { font-size: 9px; font-weight: 700; text-transform: uppercase; }
+  .signal-time { font-size: 8px; color: var(--text-dim); }
+  .signal-desc { font-size: 9px; color: var(--text-dim); margin-top: 2px; line-height: 1.4; }
+  .signal-confidence {
+    font-size: 8px;
+    margin-top: 2px;
+    color: var(--text-dim);
+  }
+
+  /* ── Bottom bar ─────────────────────────────────────────── */
+  .bottombar {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    padding: 4px 16px;
+    background: var(--panel);
+    border-top: 1px solid var(--border);
+    font-size: 9px;
+    color: var(--text-dim);
+    flex-shrink: 0;
+  }
+  .bottombar span.highlight { color: var(--accent); font-weight: 600; }
+
+  /* ── Legend ─────────────────────────────────────────────── */
+  .legend {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+  }
+  .legend-item {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .legend-box {
+    width: 12px;
+    height: 10px;
+    border-radius: 2px;
+  }
+
+  /* Flashing for new signals */
+  @keyframes flash {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.3; }
+  }
+  .flash { animation: flash 0.6s ease 3; }
+</style>
+</head>
+<body>
+
+<!-- ── Top Bar ─────────────────────────────────────────────── -->
+<div class="topbar">
+  <h1>⊞ ORDER FLOW HEATMAP</h1>
+  <span class="badge" id="connBadge">⚡ CONNECTING</span>
+  <span class="badge conn" id="kiteBadge">KITE DISCONNECTED</span>
+
+  <div class="stat-block">
+    <span class="stat-label">Symbol</span>
+    <span class="stat-value" id="symbolLabel">—</span>
+  </div>
+  <div class="stat-block">
+    <span class="stat-label">LTP</span>
+    <span class="stat-value" id="ltpValue">—</span>
+  </div>
+  <div class="stat-block">
+    <span class="stat-label">Spread</span>
+    <span class="stat-value" id="spreadValue">—</span>
+  </div>
+  <div class="stat-block">
+    <span class="stat-label">Cum. Delta</span>
+    <span class="stat-value" id="deltaValue">—</span>
+  </div>
+
+  <div class="spacer"></div>
+
+  <div class="auth-section">
+    <input id="tokenInput" class="token-input" placeholder="Access Token (from Kite)..." type="password"/>
+    <button onclick="setToken()">Connect</button>
+    <button class="secondary" onclick="fetchStatus()">Status</button>
+  </div>
+
+  <div>
+    <label style="color:var(--text-dim);font-size:9px;">Token ID:</label>
+    <input id="instrumentToken" class="token-input" style="width:90px;" placeholder="256265" value="256265"/>
+    <button onclick="subscribeToken()">Subscribe</button>
+  </div>
+</div>
+
+<!-- ── Main ─────────────────────────────────────────────────── -->
+<div class="main">
+
+  <!-- Heatmap Chart -->
+  <div class="heatmap-container">
+    <div class="chart-area">
+
+      <!-- Price axis -->
+      <div class="price-axis">
+        <div class="price-axis-header">PRICE</div>
+        <div class="price-labels" id="priceLabels"></div>
+      </div>
+
+      <!-- Canvas -->
+      <div class="canvas-wrapper" id="canvasWrapper">
+        <canvas id="heatmap"></canvas>
+        <div class="ltp-overlay" id="ltpLine" style="display:none;"></div>
+        <div class="tooltip" id="tooltip"></div>
+      </div>
+
+      <!-- Volume Profile -->
+      <div class="volume-profile">
+        <div class="volume-profile-header">VOL</div>
+        <canvas id="volumeProfile"></canvas>
+      </div>
+
+    </div>
+
+    <!-- Legend bar -->
+    <div class="bottombar">
+      <div class="legend">
+        <div class="legend-item">
+          <div class="legend-box" style="background:rgba(60,120,255,0.75);"></div>
+          <span>Bid</span>
+        </div>
+        <div class="legend-item">
+          <div class="legend-box" style="background:rgba(255,70,50,0.75);"></div>
+          <span>Ask</span>
+        </div>
+        <div class="legend-item">
+          <div class="legend-box" style="background:#f59e0b;border:1px solid #fbbf24;"></div>
+          <span>Large Order</span>
+        </div>
+        <div class="legend-item">
+          <div class="legend-box" style="background:#06b6d4;"></div>
+          <span>Iceberg</span>
+        </div>
+        <div class="legend-item">
+          <div class="legend-box" style="background:#a855f7;"></div>
+          <span>Spoof/Cancel</span>
+        </div>
+      </div>
+      <span>|</span>
+      <span>OFI: <span class="highlight" id="ofiDisplay">—</span></span>
+      <span>VPIN: <span class="highlight" id="vpinDisplay">—</span></span>
+      <span>Updates: <span class="highlight" id="updateCount">0</span></span>
+      <span>WS Latency: <span class="highlight" id="wsLatency">—</span></span>
+    </div>
+  </div>
+
+  <!-- Right Panel -->
+  <div class="side-panel">
+
+    <div class="panel-section">
+      <h3>Indicators</h3>
+
+      <div class="indicator-bar-row">
+        <span class="indicator-label">OFI</span>
+        <div class="bar-track">
+          <div class="bar-fill" id="ofiFill" style="width:50%;background:#58a6ff;"></div>
+        </div>
+        <span class="bar-value" id="ofiVal">0.00</span>
+      </div>
+
+      <div class="indicator-bar-row">
+        <span class="indicator-label">VPIN</span>
+        <div class="bar-track">
+          <div class="bar-fill" id="vpinFill" style="width:0%;background:#3fb950;"></div>
+        </div>
+        <span class="bar-value" id="vpinVal">0.00</span>
+      </div>
+
+      <div class="indicator-bar-row">
+        <span class="indicator-label">Imbal</span>
+        <div class="bar-track">
+          <div class="bar-fill" id="imbalFill" style="width:50%;background:#d29922;"></div>
+        </div>
+        <span class="bar-value" id="imbalVal">0.00</span>
+      </div>
+    </div>
+
+    <div class="panel-section">
+      <h3>Order Book</h3>
+      <div class="metric-grid">
+        <div class="metric">
+          <span class="metric-label">Best Bid</span>
+          <span class="metric-value" id="bestBid" style="color:var(--green)">—</span>
+        </div>
+        <div class="metric">
+          <span class="metric-label">Best Ask</span>
+          <span class="metric-value" id="bestAsk" style="color:var(--red)">—</span>
+        </div>
+        <div class="metric">
+          <span class="metric-label">Bid Qty</span>
+          <span class="metric-value" id="bidQty">—</span>
+        </div>
+        <div class="metric">
+          <span class="metric-label">Ask Qty</span>
+          <span class="metric-value" id="askQty">—</span>
+        </div>
+        <div class="metric">
+          <span class="metric-label">Cum Delta</span>
+          <span class="metric-value" id="cumDelta">—</span>
+        </div>
+        <div class="metric">
+          <span class="metric-label">Signals/min</span>
+          <span class="metric-value" id="signalRate">—</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel-section" style="flex-shrink:0;">
+      <h3>Signal Log <span id="signalCount" style="color:var(--accent);">(0)</span></h3>
+    </div>
+    <div class="signal-log" id="signalLog"></div>
+
+  </div>
+</div>
+
+<script>
+// ──────────────────────────────────────────────────────────────────
+// ORDER FLOW HEATMAP — Frontend Engine
+// ──────────────────────────────────────────────────────────────────
+
+const API_BASE = '';  // Served from same origin
+const CELL_HEIGHT = 18;
+const MAX_SIGNALS = 80;
+
+// State
+let ws = null;
+let heatmapData = null;
+let updateCount = 0;
+let signalCount = 0;
+let signalTimestamps = [];
+let lastSentAt = null;
+
+// Canvas references
+const canvas = document.getElementById('heatmap');
+const ctx = canvas.getContext('2d');
+const vpCanvas = document.getElementById('volumeProfile');
+const vpCtx = vpCanvas.getContext('2d');
+
+// ── WebSocket Connection ─────────────────────────────────────────
+
+function connectWebSocket() {
+  const wsUrl = `ws://${location.host}/ws/heatmap`;
+  setBadge('connBadge', '⟳ CONNECTING', 'warn');
+  ws = new WebSocket(wsUrl);
+
+  ws.onopen = () => {
+    setBadge('connBadge', '● LIVE', 'live');
+    console.log('✅ WebSocket connected');
+
+    // Subscribe to the configured instrument
+    const token = parseInt(document.getElementById('instrumentToken').value);
+    if (token) {
+      ws.send(JSON.stringify({ action: 'subscribe', token }));
+    }
+  };
+
+  ws.onmessage = (evt) => {
+    const t0 = performance.now();
+    try {
+      const msg = JSON.parse(evt.data);
+      handleMessage(msg);
+    } catch(e) {
+      console.error('Parse error:', e);
+    }
+    const latency = Math.round(performance.now() - t0);
+    document.getElementById('wsLatency').textContent = latency + 'ms';
+  };
+
+  ws.onclose = () => {
+    setBadge('connBadge', '✕ DISCONNECTED', 'warn');
+    setTimeout(connectWebSocket, 3000);
+  };
+
+  ws.onerror = () => setBadge('connBadge', '✕ ERROR', 'warn');
+}
+
+function handleMessage(msg) {
+  if (msg.type === 'HEATMAP_UPDATE') {
+    heatmapData = msg;
+    updateCount++;
+    renderHeatmap(msg);
+    updateTopbar(msg);
+    updateSidePanel(msg);
+    document.getElementById('updateCount').textContent = updateCount;
+  } else if (msg.type === 'SIGNAL') {
+    (msg.signals || []).forEach(s => addSignal(s));
+  } else if (msg.type === 'CONNECTED') {
+    console.log('WS handshake:', msg.message);
+  }
+}
+
+// ── Heatmap Rendering ────────────────────────────────────────────
+
+function renderHeatmap(data) {
+  if (!data.rows || data.rows.length === 0) return;
+
+  const wrapper = document.getElementById('canvasWrapper');
+  const W = wrapper.clientWidth;
+  const rows = data.rows;
+  const numRows = rows.length;
+  const H = numRows * CELL_HEIGHT;
+
+  // Resize canvas if needed
+  if (canvas.width !== W || canvas.height !== H) {
+    canvas.width = W;
+    canvas.height = H;
+  }
+
+  // Clear
+  ctx.fillStyle = '#0d0d0f';
+  ctx.fillRect(0, 0, W, H);
+
+  if (!rows[0] || !rows[0].cells) return;
+
+  const numCols = rows[0].cells.length;
+  const cellW = Math.max(1, W / numCols);
+
+  // Determine max quantities for normalization
+  const maxBid = data.maxBidQuantity || 1;
+  const maxAsk = data.maxAskQuantity || 1;
+
+  for (let r = 0; r < rows.length; r++) {
+    const row = rows[r];
+    const y = r * CELL_HEIGHT;
+
+    // Draw each time cell
+    for (let c = 0; c < (row.cells || []).length; c++) {
+      const cell = row.cells[c];
+      const x = c * cellW;
+
+      // Determine cell color
+      let fillColor = null;
+
+      if (cell.bidQuantity > 0 || cell.askQuantity > 0) {
+        const bidI = cell.bidIntensity || 0;
+        const askI = cell.askIntensity || 0;
+
+        if (bidI >= askI) {
+          fillColor = bidColor(bidI);
+        } else {
+          fillColor = askColor(askI);
+        }
+      }
+
+      if (fillColor) {
+        ctx.fillStyle = fillColor;
+        ctx.fillRect(Math.floor(x), y, Math.ceil(cellW), CELL_HEIGHT);
+      }
+
+      // Large order marker: yellow dot/star
+      if (cell.largeOrderPresent) {
+        ctx.fillStyle = 'rgba(251,191,36,0.9)';
+        ctx.beginPath();
+        ctx.arc(x + cellW/2, y + CELL_HEIGHT/2, 3, 0, Math.PI*2);
+        ctx.fill();
+      }
+
+      // Iceberg marker: cyan triangle
+      if (cell.icebergPresent) {
+        ctx.fillStyle = '#06b6d4';
+        ctx.beginPath();
+        ctx.moveTo(x + cellW/2, y + 2);
+        ctx.lineTo(x + cellW/2 + 4, y + CELL_HEIGHT - 2);
+        ctx.lineTo(x + cellW/2 - 4, y + CELL_HEIGHT - 2);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // Cancellation/spoof marker: purple flash
+      if (cell.cancellationPresent || cell.spoofingAlert) {
+        ctx.fillStyle = cell.spoofingAlert ? 'rgba(168,85,247,0.9)' : 'rgba(99,102,241,0.8)';
+        ctx.fillRect(Math.floor(x), y, Math.ceil(cellW), 2); // top stripe
+      }
+    }
+
+    // Price grid line
+    ctx.fillStyle = 'rgba(30,32,48,0.4)';
+    ctx.fillRect(0, y + CELL_HEIGHT - 1, W, 1);
+  }
+
+  // Draw LTP horizontal line
+  const ltpRowIndex = findLTPRow(data.rows, data.ltp);
+  if (ltpRowIndex >= 0) {
+    const ltpY = ltpRowIndex * CELL_HEIGHT + CELL_HEIGHT / 2;
+    ctx.strokeStyle = '#d29922';
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([4, 3]);
+    ctx.beginPath();
+    ctx.moveTo(0, ltpY);
+    ctx.lineTo(W, ltpY);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // LTP price badge
+    ctx.fillStyle = '#d29922';
+    const ltpText = data.ltp.toFixed(2);
+    ctx.font = 'bold 9px monospace';
+    const tw = ctx.measureText(ltpText).width;
+    ctx.fillRect(W - tw - 10, ltpY - 7, tw + 8, 14);
+    ctx.fillStyle = '#000';
+    ctx.fillText(ltpText, W - tw - 6, ltpY + 4);
+  }
+
+  // Render price axis labels
+  renderPriceAxis(data.rows, data.ltp);
+
+  // Render volume profile
+  renderVolumeProfile(data.rows);
+}
+
+function bidColor(intensity) {
+  // Blue gradient: low → dark blue, high → bright blue
+  if (intensity < 0.2) return `rgba(30,80,200,${0.1 + intensity * 1.2})`;
+  if (intensity < 0.4) return `rgba(40,100,230,${0.25 + intensity})`;
+  if (intensity < 0.6) return `rgba(50,120,250,${0.4 + intensity * 0.8})`;
+  if (intensity < 0.8) return `rgba(70,140,255,${0.6 + intensity * 0.4})`;
+  return `rgba(100,160,255,${0.85 + intensity * 0.15})`;
+}
+
+function askColor(intensity) {
+  // Red/orange gradient
+  if (intensity < 0.2) return `rgba(200,40,40,${0.1 + intensity * 1.2})`;
+  if (intensity < 0.4) return `rgba(220,50,40,${0.25 + intensity})`;
+  if (intensity < 0.6) return `rgba(240,60,40,${0.4 + intensity * 0.8})`;
+  if (intensity < 0.8) return `rgba(255,70,50,${0.6 + intensity * 0.4})`;
+  return `rgba(255,100,60,${0.85 + intensity * 0.15})`;
+}
+
+function findLTPRow(rows, ltp) {
+  let closest = -1, minDiff = Infinity;
+  for (let i = 0; i < rows.length; i++) {
+    const diff = Math.abs(rows[i].price - ltp);
+    if (diff < minDiff) { minDiff = diff; closest = i; }
+  }
+  return closest;
+}
+
+function renderPriceAxis(rows, ltp) {
+  const container = document.getElementById('priceLabels');
+  container.innerHTML = '';
+  container.style.position = 'relative';
+  container.style.height = (rows.length * CELL_HEIGHT) + 'px';
+
+  rows.forEach((row, i) => {
+    const el = document.createElement('div');
+    el.className = 'price-label';
+    if (Math.abs(row.price - ltp) < 0.01) el.classList.add('current-price');
+    if (row.hasLargeOrder) el.classList.add('large-order');
+    el.textContent = row.price.toFixed(2);
+    el.style.top = (i * CELL_HEIGHT) + 'px';
+    container.appendChild(el);
+  });
+}
+
+function renderVolumeProfile(rows) {
+  if (!rows.length) return;
+
+  const W = vpCanvas.width || 60;
+  const H = rows.length * CELL_HEIGHT;
+  vpCanvas.height = H;
+
+  vpCtx.fillStyle = '#13141a';
+  vpCtx.fillRect(0, 0, W, H);
+
+  const maxVol = Math.max(...rows.map(r => (r.totalBidQty || 0) + (r.totalAskQty || 0)), 1);
+
+  rows.forEach((row, i) => {
+    const total = (row.totalBidQty || 0) + (row.totalAskQty || 0);
+    const barW = Math.floor((total / maxVol) * (W - 4));
+    const y = i * CELL_HEIGHT;
+
+    const bidFrac = total > 0 ? (row.totalBidQty || 0) / total : 0.5;
+    const bidW = Math.floor(barW * bidFrac);
+
+    // Bid portion (blue)
+    vpCtx.fillStyle = 'rgba(60,120,220,0.7)';
+    vpCtx.fillRect(2, y + 3, bidW, CELL_HEIGHT - 6);
+
+    // Ask portion (red)
+    vpCtx.fillStyle = 'rgba(220,60,50,0.7)';
+    vpCtx.fillRect(2 + bidW, y + 3, barW - bidW, CELL_HEIGHT - 6);
+  });
+}
+
+// ── Topbar & Side Panel Updates ──────────────────────────────────
+
+function updateTopbar(data) {
+  document.getElementById('symbolLabel').textContent = data.symbol || String(data.token);
+  setLTPDisplay(data.ltp, heatmapData?.prevLtp);
+
+  document.getElementById('spreadValue').textContent =
+      data.spread != null ? data.spread.toFixed(2) : '—';
+
+  const delta = data.cumulativeDelta || 0;
+  const deltaEl = document.getElementById('deltaValue');
+  deltaEl.textContent = (delta > 0 ? '+' : '') + formatQty(delta);
+  deltaEl.className = 'stat-value ' + (delta >= 0 ? 'green' : 'red');
+
+  document.getElementById('ofiDisplay').textContent =
+      data.ofi != null ? data.ofi.toFixed(1) : '—';
+  document.getElementById('vpinDisplay').textContent =
+      data.vpin != null ? (data.vpin * 100).toFixed(1) + '%' : '—';
+}
+
+function setLTPDisplay(ltp, prevLtp) {
+  const el = document.getElementById('ltpValue');
+  el.textContent = ltp != null ? ltp.toFixed(2) : '—';
+  if (prevLtp != null) {
+    el.style.color = ltp > prevLtp ? 'var(--green)' : ltp < prevLtp ? 'var(--red)' : 'var(--white)';
+  }
+  if (heatmapData) heatmapData.prevLtp = ltp;
+}
+
+function updateSidePanel(data) {
+  // OFI bar: -1 to +1 mapped to 0-100%
+  const ofiNorm = Math.min(1, Math.max(-1, (data.ofi || 0) / 1000));
+  const ofiPct = Math.round((ofiNorm + 1) / 2 * 100);
+  document.getElementById('ofiFill').style.width = ofiPct + '%';
+  document.getElementById('ofiFill').style.background = ofiNorm >= 0 ? '#3b82f6' : '#ef4444';
+  document.getElementById('ofiVal').textContent = (data.ofi || 0).toFixed(0);
+
+  // VPIN bar: 0-1
+  const vpinPct = Math.round((data.vpin || 0) * 100);
+  document.getElementById('vpinFill').style.width = vpinPct + '%';
+  document.getElementById('vpinFill').style.background =
+      vpinPct > 70 ? '#ef4444' : vpinPct > 50 ? '#d29922' : '#3fb950';
+  document.getElementById('vpinVal').textContent = ((data.vpin || 0) * 100).toFixed(1) + '%';
+
+  // Imbalance bar: -1 to +1
+  const imbal = data.imbalance || 0;
+  const imbalPct = Math.round((imbal + 1) / 2 * 100);
+  document.getElementById('imbalFill').style.width = imbalPct + '%';
+  document.getElementById('imbalFill').style.background = imbal >= 0 ? '#3fb950' : '#ef4444';
+  document.getElementById('imbalVal').textContent = imbal.toFixed(3);
+
+  // Order book stats
+  document.getElementById('bestBid').textContent = (data.bestBid || 0).toFixed(2);
+  document.getElementById('bestAsk').textContent = (data.bestAsk || 0).toFixed(2);
+  document.getElementById('cumDelta').textContent =
+      formatQty(data.cumulativeDelta || 0);
+
+  // Signal rate (per minute)
+  const now = Date.now();
+  signalTimestamps = signalTimestamps.filter(t => now - t < 60000);
+  document.getElementById('signalRate').textContent = signalTimestamps.length;
+
+  // Process signals in this frame
+  if (data.recentEvents && data.recentEvents.length > 0) {
+    data.recentEvents.forEach(evt => addSignal(evt));
+  }
+}
+
+// ── Signal Log ───────────────────────────────────────────────────
+
+const SIGNAL_TYPE_LABELS = {
+  LARGE_BID_ORDER: '🟦 Large Bid',
+  LARGE_ASK_ORDER: '🟥 Large Ask',
+  ICEBERG_BID: '🧊 Iceberg Bid',
+  ICEBERG_ASK: '🧊 Iceberg Ask',
+  LARGE_CANCEL_BID: '⬛ Cancel Bid',
+  LARGE_CANCEL_ASK: '⬛ Cancel Ask',
+  SPOOFING_SUSPECTED: '⚠️ Spoof Alert',
+  ORDER_BREAKDOWN_BID: '📦 Breakdown Bid',
+  ORDER_BREAKDOWN_ASK: '📦 Breakdown Ask',
+  OFI_DIVERGENCE: '📊 OFI Diverge',
+  VPIN_ALERT: '🔥 VPIN Alert',
+  LIQUIDITY_WALL: '🧱 Liq. Wall',
+  // Event types
+  PLACE: '🔵 Order Place',
+  CANCEL: '🔴 Cancel',
+  ICEBERG_SLICE: '🧊 Iceberg',
+  BREAKDOWN_CHILD: '📦 Breakdown',
+};
+
+function addSignal(signal) {
+  const type = signal.signalType || signal.type || 'UNKNOWN';
+  const log = document.getElementById('signalLog');
+  signalCount++;
+  signalTimestamps.push(Date.now());
+  document.getElementById('signalCount').textContent = `(${signalCount})`;
+
+  const item = document.createElement('div');
+  item.className = `signal-item ${type}`;
+
+  const time = new Date().toLocaleTimeString('en-IN', { hour12: false });
+  const label = SIGNAL_TYPE_LABELS[type] || type;
+  const price = (signal.price || 0).toFixed(2);
+  const qty = formatQty(signal.quantity || 0);
+  const conf = signal.confidence != null
+      ? (signal.confidence * 100).toFixed(0) + '%'
+      : '';
+  const desc = signal.description || `${label} @ ₹${price} × ${qty}`;
+
+  item.innerHTML = `
+    <div class="signal-header">
+      <span class="signal-type">${label}</span>
+      <span class="signal-time">${time}</span>
+    </div>
+    <div class="signal-desc">${desc}</div>
+    ${conf ? `<div class="signal-confidence">Confidence: ${conf}</div>` : ''}
+  `;
+
+  log.insertBefore(item, log.firstChild);
+
+  // Keep max signals in DOM
+  while (log.children.length > MAX_SIGNALS) {
+    log.removeChild(log.lastChild);
+  }
+
+  // Flash topbar on high-confidence signals
+  if (signal.confidence >= 0.8) {
+    document.querySelector('.topbar').classList.add('flash');
+    setTimeout(() => document.querySelector('.topbar').classList.remove('flash'), 1200);
+  }
+}
+
+// ── Auth & API calls ─────────────────────────────────────────────
+
+async function setToken() {
+  const token = document.getElementById('tokenInput').value.trim();
+  if (!token) { alert('Enter your Kite access token.'); return; }
+  try {
+    const res = await fetch('/api/auth/token', {
+      method: 'POST',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({ accessToken: token })
+    });
+    const data = await res.json();
+    if (data.success) {
+      setBadge('kiteBadge', '● KITE LIVE', 'live');
+      addSignal({ type: 'PLACE', price: 0, quantity: 0, confidence: 1,
+                  description: 'Kite WebSocket connected successfully' });
+    } else {
+      alert('Failed: ' + JSON.stringify(data));
+    }
+  } catch(e) {
+    alert('Error: ' + e.message);
+  }
+}
+
+async function fetchStatus() {
+  try {
+    const res = await fetch('/api/status');
+    const data = await res.json();
+    setBadge('kiteBadge',
+        data.kiteConnected ? '● KITE LIVE' : '✕ KITE DISCONNECTED',
+        data.kiteConnected ? 'live' : 'warn');
+    addSignal({ type: 'PLACE', price: 0, quantity: 0, confidence: 0.5,
+                description: `Status: WS=${data.wsClients} clients, msgs=${data.messagesReceived}, tokens=${data.trackedTokens}` });
+  } catch(e) {
+    console.error('Status error:', e);
+  }
+}
+
+function subscribeToken() {
+  const token = parseInt(document.getElementById('instrumentToken').value);
+  if (!token) { alert('Enter instrument token'); return; }
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify({ action: 'subscribe', token }));
+    fetch(`/api/subscribe/${token}`, { method: 'POST' }).then(r => r.json()).then(d => {
+      addSignal({ type: 'PLACE', price: 0, quantity: 0, confidence: 1,
+                  description: `Subscribed to token ${token}` });
+    });
+  }
+}
+
+// ── Tooltip (hover on heatmap) ───────────────────────────────────
+
+canvas.addEventListener('mousemove', (e) => {
+  if (!heatmapData || !heatmapData.rows) return;
+  const rect = canvas.getBoundingClientRect();
+  const x = e.clientX - rect.left;
+  const y = e.clientY - rect.top;
+
+  const rowIdx = Math.floor(y / CELL_HEIGHT);
+  const row = heatmapData.rows[rowIdx];
+  if (!row || !row.cells) return;
+
+  const numCols = row.cells.length;
+  const cellW = canvas.width / numCols;
+  const colIdx = Math.floor(x / cellW);
+  const cell = row.cells[colIdx];
+  if (!cell) return;
+
+  const tip = document.getElementById('tooltip');
+  const flags = [];
+  if (cell.largeOrderPresent) flags.push('⚡ Large Order');
+  if (cell.icebergPresent) flags.push('🧊 Iceberg');
+  if (cell.cancellationPresent) flags.push('❌ Cancelled');
+  if (cell.spoofingAlert) flags.push('⚠️ Spoof');
+
+  tip.innerHTML = `
+    <div style="font-weight:700;color:var(--white);margin-bottom:4px;">₹${row.price.toFixed(2)}</div>
+    <div>Bid: <span style="color:#60a5fa;">${formatQty(cell.bidQuantity)}</span>  
+         Ask: <span style="color:#f87171;">${formatQty(cell.askQuantity)}</span></div>
+    ${flags.length ? `<div style="margin-top:4px;">${flags.join(' · ')}</div>` : ''}
+  `;
+  tip.style.left = Math.min(x + 12, canvas.width - 200) + 'px';
+  tip.style.top = (y + 12) + 'px';
+  tip.classList.add('visible');
+});
+canvas.addEventListener('mouseleave', () => {
+  document.getElementById('tooltip').classList.remove('visible');
+});
+
+// ── Utilities ────────────────────────────────────────────────────
+
+function setBadge(id, text, type) {
+  const el = document.getElementById(id);
+  el.textContent = text;
+  el.className = 'badge ' + type;
+}
+
+function formatQty(n) {
+  if (!n) return '0';
+  if (Math.abs(n) >= 1e7) return (n/1e7).toFixed(2) + 'Cr';
+  if (Math.abs(n) >= 1e5) return (n/1e5).toFixed(2) + 'L';
+  if (Math.abs(n) >= 1e3) return (n/1e3).toFixed(1) + 'K';
+  return String(n);
+}
+
+// Handle canvas resize
+function onResize() {
+  const wrapper = document.getElementById('canvasWrapper');
+  canvas.width = wrapper.clientWidth;
+  if (heatmapData) renderHeatmap(heatmapData);
+}
+window.addEventListener('resize', onResize);
+
+// ── Bootstrap ────────────────────────────────────────────────────
+connectWebSocket();
+fetchStatus();
+
+// Load a demo frame if no data after 2s
+setTimeout(() => {
+  if (!heatmapData) {
+    addSignal({ type: 'PLACE', price: 0, quantity: 0, confidence: 1,
+                description: 'Waiting for Kite data. Set your Access Token above.' });
+  }
+}, 2000);
+
+</script>
+</body>
+</html>
