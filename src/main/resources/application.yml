@@ -13,8 +13,8 @@ server:
 
 # Zerodha Kite Connect Configuration
 kite:
-  api-key: YOUR_API_KEY_HERE
-  api-secret: YOUR_API_SECRET_HERE
+  api-key: d5efjeg3jwzwnwup
+  api-secret: zxda50e6sm2j1fw4mrd0y328kgozi6y9
   access-token: ""                  # Set after login; or use kite.zerodha.com to get it
   ticker-url: wss://ws.kite.trade/
   login-url: https://kite.zerodha.com/connect/login
