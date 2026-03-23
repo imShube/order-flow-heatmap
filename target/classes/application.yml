@@ -121,4 +121,4 @@ management:
 # true  = fake NIFTY ticks at 5/sec — test without Kite connection
 # false = use real Kite WebSocket (set this for live trading)
 simulator:
-  enabled: true
+  enabled: false

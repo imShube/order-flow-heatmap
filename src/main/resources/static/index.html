@@ -68,7 +68,7 @@ input.ti{background:var(--bg);border:1px solid var(--border);color:var(--text);
 #hmCanvas{display:block;cursor:crosshair}
 
 /* TIME AXIS */
-.time-row{height:20px;position:relative;overflow:hidden;flex-shrink:0;border-top:1px solid var(--border)}
+.time-row{height:36px;position:relative;overflow:hidden;flex-shrink:0;border-top:1px solid var(--border)}
 #taCanvas{display:block}
 
 /* VOLUME PROFILE */
@@ -237,19 +237,9 @@ input.ti{background:var(--bg);border:1px solid var(--border);color:var(--text);
 
 <script>
 // ═══════════════════════════════════════════════════════════════════════
-//  ORDER FLOW HEATMAP  v7  — Bookmap-correct architecture
-//
-//  KEY INSIGHT:
-//  • Heatmap columns = one per TICK (every incoming snapshot)
-//    Each column is 3-5px wide. You see hundreds of them.
-//  • TF buttons (1m/5m/15m/1h) only control the CANDLE overlay
-//  • Color intensity = bid/ask quantity at each price level
-//    Blue = bids, Red = asks — darker = less, brighter = more
-//  • Large horizontal "bands" you see in Bookmap = a persistent
-//    large order staying at same price across many ticks
+//  ORDER FLOW HEATMAP  v10  — All axis/candle/time fixes
 // ═══════════════════════════════════════════════════════════════════════
 
-// ── Canvas refs ──────────────────────────────────────────────────────
 const hmCv  = document.getElementById('hmCanvas');
 const hmCtx = hmCv.getContext('2d');
 const paCv  = document.getElementById('paCanvas');
@@ -259,328 +249,287 @@ const taCtx = taCv.getContext('2d');
 const vpCv  = document.getElementById('vpCanvas');
 const vpCtx = vpCv.getContext('2d');
 
-// ── Layout ───────────────────────────────────────────────────────────
-const PA_W   = 70;
-const VP_W   = 52;
-const TA_H   = 20;
-const MAX_TICKS   = 800;  // max heatmap columns (ticks)
-const MAX_CANDLES = 500;
-const MAX_SIGS    = 80;
-const MAX_BUBBLES = 500;
+const PA_W      = 70;
+const VP_W      = 52;
+const TA_H      = 36;
+const MAX_TICKS = 4000;
+const MAX_SIGS  = 80;
 
-// ── Adjustable display settings ──────────────────────────────────────
-let colW    = 4;     // px per tick column (narrow = more history)
-let ROW_H   = 12;   // px per price row
-let axisRows = 100;  // number of visible price rows
+// ── Display settings (user-adjustable) ───────────────────────────────
+let colW     = 3;    // px per tick
+let ROW_H    = 14;   // px per price row
+let axisRows = 60;   // visible price rows (fewer = easier to see bid/ask bands)
 
-// ── State ─────────────────────────────────────────────────────────────
 let tickSize  = 0.05;
-let axisTop   = null;   // highest visible price — LOCKED until drag/recenter
-let TF        = 1;      // candle timeframe in minutes
+let axisTop   = null;   // locked — only changes on drag or if price escapes
+let TF        = 1;
 let showCandles = true;
 let showBubbles = true;
+let dirty       = false;
 
-// ── Data structures ───────────────────────────────────────────────────
-// tickCols: one entry per incoming snapshot
-// { time, ltp, bidMap: Map<price,qty>, askMap: Map<price,qty>,
-//   largeSet, cancelSet, icebergSet }
-const tickCols = [];
-
-// Candles bucketed by TF (for overlay only)
-const tfCandles = {1:[], 5:[], 15:[], 60:[]};
-
-// Trade bubbles
-const bubbles = [];
+// ── Data ─────────────────────────────────────────────────────────────
+let activeToken = 256265;   // currently displayed token
+const tickCols  = [];
+const tfCandles = {1:[],5:[],15:[],60:[]};
+const bubbles   = [];
 
 let latestSnap = null;
 let prevLtp    = null;
 let frameCount = 0;
 let sigCount   = 0;
 let sigTimes   = [];
-let dirty      = false;
 
-// Max qty seen across all ticks — for color normalization
-let maxBidEver = 1;
-let maxAskEver = 1;
-
-// ── Price helpers ─────────────────────────────────────────────────────
-function snap(p){ return Math.round(p/tickSize)*tickSize; }
-function p2row(p){ return Math.round((axisTop - p)/tickSize); }
-function p2y(p){   return p2row(p) * ROW_H; }
-function canvasH(){ return axisRows * ROW_H; }
+// ── Helpers ────────────────────────────────────────────────────────────
+function snap(p) { return Math.round(p/tickSize)*tickSize; }
+function p2row(p){ return Math.round((axisTop-p)/tickSize); }
+function p2y(p)  { return p2row(p)*ROW_H + Math.floor(ROW_H/2); }
+function canvasH(){ return axisRows*ROW_H; }
 function resize(cv,w,h){ if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h;} }
 
-// ── Init / recenter axis ──────────────────────────────────────────────
+// ── Axis management ────────────────────────────────────────────────────
+// Center LTP in the visible range
 function initAxis(ltp){
-  axisTop = snap(ltp + Math.floor(axisRows/2) * tickSize);
+  axisTop = snap(ltp + Math.floor(axisRows/2)*tickSize);
 }
 
+// ONLY recenter if price escapes the middle 60% of the visible range.
+// This prevents constant jumping. With 60 rows, safe zone = rows 12..48.
 function ensureVisible(ltp){
   if(axisTop===null){ initAxis(ltp); return; }
   const r = p2row(ltp);
-  if(r < 10 || r > axisRows-10){
+  const margin = Math.floor(axisRows * 0.20); // 20% margin
+  if(r < margin || r > axisRows - margin){
     initAxis(ltp);
   }
 }
 
-// ── Ingest each incoming frame ────────────────────────────────────────
+// ── Ingest ──────────────────────────────────────────────────────────────
 function ingestFrame(frame){
   if(!frame||!frame.rows) return;
+  // ONLY process data for the currently active token
+  if(frame.token && frame.token !== activeToken) return;
   const ts  = frame.timestamp ? new Date(frame.timestamp).getTime() : Date.now();
   const ltp = frame.ltp||0;
   tickSize  = frame.tickSize||0.05;
 
-  // Build bid/ask maps from rows
-  const bidMap = new Map(), askMap = new Map();
-  const largeSet = new Set(), cancelSet = new Set(), icebergSet = new Set();
+  const bidMap=new Map(), askMap=new Map();
+  const largeSet=new Set(), cancelSet=new Set(), icebergSet=new Set();
 
   frame.rows.forEach(row=>{
-    const p = snap(row.price);
-    if(row.totalBidQty > 0){
-      bidMap.set(p, row.totalBidQty);
-      if(row.totalBidQty > maxBidEver) maxBidEver = row.totalBidQty;
-    }
-    if(row.totalAskQty > 0){
-      askMap.set(p, row.totalAskQty);
-      if(row.totalAskQty > maxAskEver) maxAskEver = row.totalAskQty;
-    }
-    if(row.hasLargeOrder) largeSet.add(snap(row.price));
-    if(row.cells && row.cells.length){
-      const c = row.cells[row.cells.length-1];
-      if(c.icebergPresent)    icebergSet.add(snap(row.price));
-      if(c.cancellationPresent||c.spoofingAlert) cancelSet.add(snap(row.price));
+    const p=snap(row.price);
+    if(row.totalBidQty>0) bidMap.set(p,row.totalBidQty);
+    if(row.totalAskQty>0) askMap.set(p,row.totalAskQty);
+    if(row.hasLargeOrder) largeSet.add(p);
+    if(row.cells&&row.cells.length){
+      const c=row.cells[row.cells.length-1];
+      if(c.icebergPresent) icebergSet.add(p);
+      if(c.cancellationPresent||c.spoofingAlert) cancelSet.add(p);
     }
   });
 
-  tickCols.push({ time:ts, ltp, bidMap, askMap, largeSet, cancelSet, icebergSet });
-  if(tickCols.length > MAX_TICKS) tickCols.shift();
+  tickCols.push({time:ts,ltp,bidMap,askMap,largeSet,cancelSet,icebergSet});
+  if(tickCols.length>MAX_TICKS) tickCols.shift();
 
-  // Update candles for all TFs
+  // Update OHLC candles for all TFs
   [1,5,15,60].forEach(tf=>{
-    const bk = Math.floor(ts/(tf*60000))*(tf*60000);
-    const arr = tfCandles[tf];
-    let c = arr.length && arr[arr.length-1].bk===bk ? arr[arr.length-1] : null;
-    if(!c){ c={bk,t:bk,o:ltp,h:ltp,l:ltp,c:ltp}; arr.push(c); if(arr.length>MAX_CANDLES)arr.shift(); }
+    const bk=Math.floor(ts/(tf*60000))*(tf*60000);
+    const arr=tfCandles[tf];
+    let c=arr.length&&arr[arr.length-1].bk===bk?arr[arr.length-1]:null;
+    if(!c){c={bk,o:ltp,h:ltp,l:ltp,c:ltp};arr.push(c);if(arr.length>1000)arr.shift();}
     c.h=Math.max(c.h,ltp); c.l=Math.min(c.l,ltp); c.c=ltp;
   });
 
-  // Bubbles
-  const vol = Math.abs(frame.deltaVolume||0);
+  const vol=Math.abs(frame.deltaVolume||0);
   if(vol>50){
-    bubbles.push({price:ltp, qty:vol, side:(frame.deltaVolume||0)>=0?'buy':'sell', time:ts});
-    if(bubbles.length>MAX_BUBBLES) bubbles.shift();
+    bubbles.push({price:ltp,qty:vol,side:(frame.deltaVolume||0)>=0?'buy':'sell',time:ts});
+    if(bubbles.length>500) bubbles.shift();
   }
-
-  dirty = true;
+  dirty=true;
 }
 
-// ── RENDER ────────────────────────────────────────────────────────────
+// ── RENDER ─────────────────────────────────────────────────────────────
 function startLoop(){
   (function loop(){ requestAnimationFrame(loop); if(dirty){render();dirty=false;} })();
 }
 
 function render(){
   if(!latestSnap||!tickCols.length) return;
-
-  const ltp     = latestSnap.ltp;
-  const bestBid = latestSnap.bestBid||0;
-  const bestAsk = latestSnap.bestAsk||0;
+  const ltp=latestSnap.ltp, bid=latestSnap.bestBid||0, ask=latestSnap.bestAsk||0;
 
   ensureVisible(ltp);
 
-  const wrap = document.getElementById('hmWrap');
-  const W    = wrap.clientWidth;
-  const H    = canvasH();
+  const wrap=document.getElementById('hmWrap');
+  const W=wrap.clientWidth, H=canvasH();
+  resize(hmCv,W,H); resize(paCv,PA_W,H); resize(taCv,W,TA_H);
+  resize(vpCv,VP_W,Math.max(1,vpCv.parentElement.clientHeight-TA_H));
 
-  resize(hmCv, W, H);
-  resize(paCv, PA_W, H);
-  resize(taCv, W, TA_H);
-  const vpH = Math.max(1, vpCv.parentElement.clientHeight - 20);
-  resize(vpCv, VP_W, vpH);
+  const visCols  = Math.max(1,Math.floor(W/colW));
+  const startIdx = Math.max(0,tickCols.length-visCols);
+  const drawTicks= tickCols.slice(startIdx);
+  if(!drawTicks.length) return;
 
-  // Which tick columns are visible on screen?
-  const visCols  = Math.max(1, Math.floor(W / colW));
-  const startIdx = Math.max(0, tickCols.length - visCols);
-  const drawTicks = tickCols.slice(startIdx);
+  const firstTime=drawTicks[0].time, lastTime=drawTicks[drawTicks.length-1].time;
+  const spanMs=Math.max(lastTime-firstTime,1);
+  const tfMs=TF*60000;
 
-  // Rolling max for normalization within visible window
-  let maxBid=1, maxAsk=1;
+  // Max qty for colour normalisation
+  let maxBid=1,maxAsk=1;
   drawTicks.forEach(t=>{
-    t.bidMap.forEach(v=>{ if(v>maxBid) maxBid=v; });
-    t.askMap.forEach(v=>{ if(v>maxAsk) maxAsk=v; });
+    t.bidMap.forEach(v=>{if(v>maxBid)maxBid=v;});
+    t.askMap.forEach(v=>{if(v>maxAsk)maxAsk=v;});
   });
 
-  // ── BACKGROUND ─────────────────────────────────────────────────────
-  hmCtx.fillStyle='#0a0b0e';
-  hmCtx.fillRect(0,0,W,H);
+  // ── BACKGROUND ────────────────────────────────────────────────────
+  hmCtx.fillStyle='#0a0b0e'; hmCtx.fillRect(0,0,W,H);
 
-  // Ask zone tint (above LTP)
-  const ltpY0 = p2y(ltp);
-  if(ltpY0>0){
-    hmCtx.fillStyle='rgba(100,10,10,0.06)';
-    hmCtx.fillRect(0,0,W,Math.min(ltpY0,H));
-  }
-  // Bid zone tint (below LTP)
-  if(ltpY0<H){
-    hmCtx.fillStyle='rgba(10,30,100,0.06)';
-    hmCtx.fillRect(0,Math.max(0,ltpY0),W,H-Math.max(0,ltpY0));
-  }
+  const ltpY0=p2y(ltp);
+  hmCtx.fillStyle='rgba(90,8,8,0.06)';
+  hmCtx.fillRect(0,0,W,Math.min(ltpY0,H));
+  hmCtx.fillStyle='rgba(8,25,90,0.06)';
+  hmCtx.fillRect(0,Math.max(0,ltpY0),W,H-Math.max(0,ltpY0));
 
-  // Grid lines every 10 rows
-  hmCtx.strokeStyle='rgba(26,29,46,0.5)';
-  hmCtx.lineWidth=1;
-  for(let r=0; r<axisRows; r+=10){
+  // Grid lines every 5 rows
+  hmCtx.strokeStyle='rgba(25,28,48,0.8)'; hmCtx.lineWidth=1;
+  for(let r=0;r<axisRows;r+=5){
     const y=r*ROW_H;
     hmCtx.beginPath(); hmCtx.moveTo(0,y); hmCtx.lineTo(W,y); hmCtx.stroke();
   }
 
-  // ── HEATMAP CELLS ──────────────────────────────────────────────────
-  // One thin column per tick. Color = bid/ask intensity at each price.
-  drawTicks.forEach((tick, ci)=>{
-    const x = ci * colW;
+  // ── TF SEPARATOR LINES (vertical, at each bucket boundary) ────────
+  hmCtx.strokeStyle='rgba(60,65,100,0.9)'; hmCtx.lineWidth=1;
+  let lastBk=-1;
+  drawTicks.forEach((tick,ci)=>{
+    const bk=Math.floor(tick.time/tfMs)*tfMs;
+    if(bk!==lastBk&&ci>0){
+      lastBk=bk; const x=ci*colW;
+      hmCtx.beginPath(); hmCtx.moveTo(x,0); hmCtx.lineTo(x,H); hmCtx.stroke();
+    }
+  });
 
-    // Bid cells (blue)
-    tick.bidMap.forEach((qty, price)=>{
-      const r = p2row(price);
-      if(r<0 || r>=axisRows) return;
-      const intensity = qty / maxBid;
-      const alpha = 0.15 + intensity * 0.82;
-      const blue  = Math.round(100 + intensity * 155);
-      hmCtx.fillStyle = `rgba(30,${Math.round(60+intensity*80)},${blue},${alpha.toFixed(2)})`;
+  // ── HEATMAP: one thin vertical slice per tick ──────────────────────
+  drawTicks.forEach((tick,ci)=>{
+    const x=ci*colW;
+
+    tick.bidMap.forEach((qty,price)=>{
+      const r=p2row(price); if(r<0||r>=axisRows) return;
+      const i=qty/maxBid;
+      const R=Math.round(15+i*20), G=Math.round(40+i*110), B=Math.round(130+i*125);
+      hmCtx.fillStyle=`rgba(${R},${G},${B},${(0.18+i*0.78).toFixed(2)})`;
       hmCtx.fillRect(x, r*ROW_H, colW, ROW_H);
     });
 
-    // Ask cells (red)
-    tick.askMap.forEach((qty, price)=>{
-      const r = p2row(price);
-      if(r<0 || r>=axisRows) return;
-      const intensity = qty / maxAsk;
-      const alpha = 0.15 + intensity * 0.82;
-      const red   = Math.round(150 + intensity * 100);
-      hmCtx.fillStyle = `rgba(${red},${Math.round(intensity*35)},20,${alpha.toFixed(2)})`;
+    tick.askMap.forEach((qty,price)=>{
+      const r=p2row(price); if(r<0||r>=axisRows) return;
+      const i=qty/maxAsk;
+      const R=Math.round(100+i*155), G=Math.round(i*35), B=Math.round(i*10);
+      hmCtx.fillStyle=`rgba(${R},${G},${B},${(0.18+i*0.78).toFixed(2)})`;
       hmCtx.fillRect(x, r*ROW_H, colW, ROW_H);
     });
 
-    // Large order — bright yellow top stripe
-    tick.largeSet.forEach(price=>{
-      const r=p2row(price); if(r<0||r>=axisRows) return;
-      hmCtx.fillStyle='rgba(255,200,0,0.9)';
-      hmCtx.fillRect(x, r*ROW_H, colW, 2);
+    tick.largeSet.forEach(p=>{
+      const r=p2row(p); if(r<0||r>=axisRows) return;
+      hmCtx.fillStyle='rgba(255,210,0,0.95)';
+      hmCtx.fillRect(x,r*ROW_H,colW,2);
     });
-
-    // Cancel — purple bottom stripe
-    tick.cancelSet.forEach(price=>{
-      const r=p2row(price); if(r<0||r>=axisRows) return;
-      hmCtx.fillStyle='rgba(155,89,182,0.9)';
-      hmCtx.fillRect(x, r*ROW_H+ROW_H-2, colW, 2);
+    tick.cancelSet.forEach(p=>{
+      const r=p2row(p); if(r<0||r>=axisRows) return;
+      hmCtx.fillStyle='rgba(160,90,200,0.9)';
+      hmCtx.fillRect(x,r*ROW_H+ROW_H-2,colW,2);
     });
-
-    // Iceberg — cyan left edge dot
-    tick.icebergSet.forEach(price=>{
-      const r=p2row(price); if(r<0||r>=axisRows) return;
+    tick.icebergSet.forEach(p=>{
+      const r=p2row(p); if(r<0||r>=axisRows) return;
       hmCtx.fillStyle='#06b6d4';
-      hmCtx.fillRect(x, r*ROW_H, 2, ROW_H);
+      hmCtx.fillRect(x,r*ROW_H,2,ROW_H);
     });
   });
 
-  // ── LTP TRACE (white line connecting all LTPs) ─────────────────────
-  if(drawTicks.length > 1){
-    hmCtx.strokeStyle='rgba(255,255,255,0.6)';
-    hmCtx.lineWidth=1.5;
+  // ── LTP PRICE TRACE ────────────────────────────────────────────────
+  if(drawTicks.length>1){
+    hmCtx.strokeStyle='rgba(255,255,255,0.65)'; hmCtx.lineWidth=1.5;
     hmCtx.beginPath();
-    drawTicks.forEach((tick, ci)=>{
-      const x = ci*colW + colW/2;
-      const y = p2y(tick.ltp) + ROW_H/2;
-      if(ci===0) hmCtx.moveTo(x,y); else hmCtx.lineTo(x,y);
+    drawTicks.forEach((tick,ci)=>{
+      const x=ci*colW+Math.floor(colW/2), y=p2y(tick.ltp);
+      ci===0?hmCtx.moveTo(x,y):hmCtx.lineTo(x,y);
     });
     hmCtx.stroke();
   }
 
-  // ── CANDLE OVERLAY (pinned to TF buckets) ──────────────────────────
-  if(showCandles && drawTicks.length){
-    const firstTime = drawTicks[0].time;
-    const tfMs      = TF * 60000;
-    const candles   = tfCandles[TF];
+  // ── CANDLES ────────────────────────────────────────────────────────
+  // Build bucket → {firstTickIdx, lastTickIdx} for correct width
+  if(showCandles){
+    const bkRange=new Map();
+    drawTicks.forEach((tick,ci)=>{
+      const bk=Math.floor(tick.time/tfMs)*tfMs;
+      if(!bkRange.has(bk)) bkRange.set(bk,{first:ci,last:ci});
+      else bkRange.get(bk).last=ci;
+    });
 
-    candles.forEach(c=>{
-      if(c.t < firstTime - tfMs) return;
-      // Find X: map candle time to pixel position
-      const elapsed = c.t - firstTime;
-      const cx      = Math.floor(elapsed / tfMs * TF * (60000/tfMs) * colW / (tfMs/1000) * 1000);
-      // Simpler: find the tick column closest to this candle's bucket start
-      let ci = drawTicks.findIndex(t=> t.time >= c.t);
-      if(ci<0) ci = drawTicks.length-1;
-      const x   = ci * colW + Math.floor(colW/2);
-      const oY  = p2y(c.o)+ROW_H/2;
-      const cY  = p2y(c.c)+ROW_H/2;
-      const hY  = p2y(c.h)+ROW_H/2;
-      const lY  = p2y(c.l)+ROW_H/2;
-      const bull= c.c>=c.o;
-      const clr = bull?'rgba(46,204,113,0.9)':'rgba(231,76,60,0.9)';
+    tfCandles[TF].forEach(c=>{
+      if(!bkRange.has(c.bk)) return;
+      const {first,last}=bkRange.get(c.bk);
+      const x1=first*colW, x2=(last+1)*colW;
+      const midX=Math.round((x1+x2)/2);
+      const bull=c.c>=c.o;
+      const clr=bull?'rgba(46,204,113,0.95)':'rgba(231,76,60,0.95)';
 
-      const bw = Math.max(2, colW-2);
+      // Body width: proportional to bucket width but max 20px
+      const bodyW=Math.max(2,Math.min(x2-x1-2,18));
+
+      const oY=p2y(c.o), cY=p2y(c.c), hY=p2y(c.h), lY=p2y(c.l);
+
+      // Wick
       hmCtx.strokeStyle=clr; hmCtx.lineWidth=1;
-      hmCtx.beginPath(); hmCtx.moveTo(x,hY); hmCtx.lineTo(x,lY); hmCtx.stroke();
-      const bodyTop = Math.min(oY,cY);
-      const bodyH   = Math.max(1, Math.abs(oY-cY));
+      hmCtx.beginPath(); hmCtx.moveTo(midX,hY); hmCtx.lineTo(midX,lY); hmCtx.stroke();
+
+      // Body
+      const bodyTop=Math.min(oY,cY), bodyH=Math.max(2,Math.abs(oY-cY));
       hmCtx.fillStyle=clr;
-      hmCtx.fillRect(x-Math.floor(bw/2), bodyTop, bw, bodyH);
+      hmCtx.fillRect(midX-Math.floor(bodyW/2),bodyTop,bodyW,bodyH);
     });
   }
 
-  // ── TRADE BUBBLES ──────────────────────────────────────────────────
-  if(showBubbles && drawTicks.length){
-    const firstTime = drawTicks[0].time;
+  // ── BUBBLES ────────────────────────────────────────────────────────
+  if(showBubbles){
     bubbles.forEach(b=>{
-      if(b.time < firstTime) return;
-      const ci = drawTicks.findIndex(t=>t.time>=b.time);
-      if(ci<0) return;
-      const r = p2row(b.price);
-      if(r<0||r>=axisRows) return;
-      const x   = ci*colW+colW/2;
-      const y   = r*ROW_H+ROW_H/2;
-      const rad = Math.min(ROW_H*2, Math.max(ROW_H*0.5, Math.log10(b.qty+1)*2.5));
+      if(b.time<firstTime||b.time>lastTime) return;
+      const r=p2row(b.price); if(r<0||r>=axisRows) return;
+      const frac=(b.time-firstTime)/spanMs;
+      const x=Math.round(frac*W), y=r*ROW_H+Math.floor(ROW_H/2);
+      const rad=Math.min(ROW_H*1.5,Math.max(ROW_H*0.4,Math.log10(b.qty+1)*2.5));
       hmCtx.beginPath(); hmCtx.arc(x,y,rad,0,Math.PI*2);
-      hmCtx.fillStyle  = b.side==='buy'?'rgba(46,204,113,0.75)':'rgba(231,76,60,0.75)';
+      hmCtx.fillStyle=b.side==='buy'?'rgba(46,204,113,0.75)':'rgba(231,76,60,0.75)';
       hmCtx.fill();
-      hmCtx.strokeStyle= b.side==='buy'?'#27ae60':'#c0392b';
+      hmCtx.strokeStyle=b.side==='buy'?'#27ae60':'#c0392b';
       hmCtx.lineWidth=1; hmCtx.stroke();
     });
   }
 
-  // ── BID LINE ───────────────────────────────────────────────────────
-  if(bestBid>0){
-    const by=p2y(bestBid)+ROW_H/2;
+  // ── LINES ──────────────────────────────────────────────────────────
+  if(bid>0){
+    const by=p2y(bid);
     if(by>=0&&by<=H){
-      hmCtx.strokeStyle='rgba(46,204,113,0.8)';
-      hmCtx.lineWidth=1; hmCtx.setLineDash([3,2]);
+      hmCtx.strokeStyle='rgba(46,204,113,0.7)'; hmCtx.lineWidth=1; hmCtx.setLineDash([3,2]);
       hmCtx.beginPath(); hmCtx.moveTo(0,by); hmCtx.lineTo(W,by); hmCtx.stroke();
       hmCtx.setLineDash([]);
     }
   }
-
-  // ── ASK LINE ───────────────────────────────────────────────────────
-  if(bestAsk>0){
-    const ay=p2y(bestAsk)+ROW_H/2;
+  if(ask>0){
+    const ay=p2y(ask);
     if(ay>=0&&ay<=H){
-      hmCtx.strokeStyle='rgba(231,76,60,0.9)';
-      hmCtx.lineWidth=1.5; hmCtx.setLineDash([3,2]);
+      hmCtx.strokeStyle='rgba(231,76,60,0.9)'; hmCtx.lineWidth=1.5; hmCtx.setLineDash([3,2]);
       hmCtx.beginPath(); hmCtx.moveTo(0,ay); hmCtx.lineTo(W,ay); hmCtx.stroke();
       hmCtx.setLineDash([]);
-      badge(hmCtx,'ASK '+bestAsk.toFixed(2),W-75,ay,'#c0392b','#fff');
+      badge(hmCtx,'ASK '+ask.toFixed(2),W-76,ay,'#c0392b','#fff');
     }
   }
-
-  // ── LTP LINE ───────────────────────────────────────────────────────
-  const ltpY = p2y(ltp)+ROW_H/2;
-  hmCtx.strokeStyle='#f39c12';
-  hmCtx.lineWidth=2; hmCtx.setLineDash([5,3]);
+  const ltpY=p2y(ltp);
+  hmCtx.strokeStyle='#f39c12'; hmCtx.lineWidth=2; hmCtx.setLineDash([5,3]);
   hmCtx.beginPath(); hmCtx.moveTo(0,ltpY); hmCtx.lineTo(W,ltpY); hmCtx.stroke();
   hmCtx.setLineDash([]);
-  badge(hmCtx,ltp.toFixed(2),W-68,ltpY,'#f39c12','#000');
+  badge(hmCtx,ltp.toFixed(2),W-70,ltpY,'#f39c12','#000');
 
-  renderPriceAxis(ltp,bestBid,bestAsk);
-  renderTimeAxis(drawTicks,W);
+  renderPriceAxis(ltp,bid,ask);
+  renderTimeAxis(drawTicks,W,firstTime,lastTime,spanMs,tfMs);
   renderVolProfile(drawTicks);
 }
 
@@ -595,32 +544,18 @@ function badge(ctx,label,x,y,bg,fg){
 function renderPriceAxis(ltp,bid,ask){
   const H=canvasH();
   paCtx.fillStyle='#111318'; paCtx.fillRect(0,0,PA_W,H);
-
   for(let r=0;r<axisRows;r++){
-    const price = snap(axisTop - r*tickSize);
-    const y     = r*ROW_H;
-    const isLtp = Math.abs(price-ltp)<tickSize*0.6;
-    const isAsk = ask>0 && Math.abs(price-ask)<tickSize*0.6;
-    const isBid = bid>0 && Math.abs(price-bid)<tickSize*0.6;
-
-    if(isLtp){
-      paCtx.fillStyle='#f39c12'; paCtx.fillRect(0,y,PA_W,ROW_H);
-      paCtx.fillStyle='#000';
-    } else if(isAsk){
-      paCtx.fillStyle='rgba(231,76,60,0.3)'; paCtx.fillRect(0,y,PA_W,ROW_H);
-      paCtx.fillStyle='#e74c3c';
-    } else if(isBid){
-      paCtx.fillStyle='rgba(46,204,113,0.2)'; paCtx.fillRect(0,y,PA_W,ROW_H);
-      paCtx.fillStyle='#2ecc71';
-    } else {
-      paCtx.fillStyle = price>ask+tickSize ? 'rgba(180,40,40,0.5)'
-                      : price<bid-tickSize  ? 'rgba(40,80,200,0.5)'
-                      : '#4a5268';
-    }
-
+    const price=snap(axisTop-r*tickSize), y=r*ROW_H;
+    const isLtp=Math.abs(price-ltp)<tickSize*0.6;
+    const isAsk=ask>0&&Math.abs(price-ask)<tickSize*0.6;
+    const isBid=bid>0&&Math.abs(price-bid)<tickSize*0.6;
+    if(isLtp){paCtx.fillStyle='#f39c12';paCtx.fillRect(0,y,PA_W,ROW_H);paCtx.fillStyle='#000';}
+    else if(isAsk){paCtx.fillStyle='rgba(231,76,60,0.3)';paCtx.fillRect(0,y,PA_W,ROW_H);paCtx.fillStyle='#e74c3c';}
+    else if(isBid){paCtx.fillStyle='rgba(46,204,113,0.2)';paCtx.fillRect(0,y,PA_W,ROW_H);paCtx.fillStyle='#2ecc71';}
+    else{paCtx.fillStyle=price>ask+tickSize?'rgba(180,40,40,0.5)':price<bid-tickSize?'rgba(40,80,200,0.5)':'#4a5268';}
     if(r%5===0||isLtp||isAsk||isBid){
-      paCtx.font = isLtp?'bold 9px monospace':'9px monospace';
-      paCtx.fillText(price.toFixed(2), 3, y+ROW_H-3);
+      paCtx.font=isLtp?'bold 9px monospace':'9px monospace';
+      paCtx.fillText(price.toFixed(2),3,y+ROW_H-3);
     }
     if(r%5===0){
       paCtx.strokeStyle='rgba(26,29,46,0.4)'; paCtx.lineWidth=1;
@@ -628,44 +563,87 @@ function renderPriceAxis(ltp,bid,ask){
     }
   }
   paCtx.fillStyle='rgba(74,82,104,0.5)'; paCtx.font='8px monospace';
-  paCtx.fillText('↕ drag to pan',3,10);
+  paCtx.fillText('↕ drag',4,10);
 }
 
-// ── Time Axis ─────────────────────────────────────────────────────────
-function renderTimeAxis(drawTicks,W){
+// ── Time Axis ──────────────────────────────────────────────────────────
+// Smart labeling: uses actual tick timestamps with auto granularity
+function renderTimeAxis(drawTicks,W,firstTime,lastTime,spanMs,tfMs){
   taCtx.fillStyle='#111318'; taCtx.fillRect(0,0,W,TA_H);
   if(!drawTicks.length) return;
-  const every = Math.max(1, Math.floor(70/colW));
-  taCtx.font='8px monospace'; taCtx.fillStyle='#4a5268';
+
+  // Choose label interval to get ~80px between labels
+  const pxPerMs = W / spanMs;
+  const targetIntervals = [
+    1000,2000,5000,10000,15000,30000,
+    60000,120000,300000,600000,900000,1800000,3600000
+  ];
+  const labelMs = targetIntervals.find(iv=>iv*pxPerMs>=80) || targetIntervals[targetIntervals.length-1];
+
+  // Format: show seconds when span < 5 minutes
+  const showSec = spanMs < 300000;
+
+  taCtx.font='9px monospace';
+  let lastLabelBk=-1, lastLabelX=-999, lastSepBk=-1;
+
   drawTicks.forEach((tick,ci)=>{
-    if(ci%every!==0) return;
-    const x = ci*colW;
-    const d = new Date(tick.time);
-    const lb= d.toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit',hour12:false});
-    taCtx.strokeStyle='rgba(26,29,46,0.6)'; taCtx.lineWidth=1;
-    taCtx.beginPath(); taCtx.moveTo(x,0); taCtx.lineTo(x,TA_H); taCtx.stroke();
-    taCtx.fillStyle='#4a5268'; taCtx.fillText(lb,x+2,13);
+    const x=ci*colW;
+
+    // TF separator (minor tick at each bucket start)
+    const bk=Math.floor(tick.time/tfMs)*tfMs;
+    if(bk!==lastSepBk&&ci>0){
+      lastSepBk=bk;
+      taCtx.strokeStyle='rgba(55,60,90,0.9)'; taCtx.lineWidth=1;
+      taCtx.beginPath(); taCtx.moveTo(x,0); taCtx.lineTo(x,8); taCtx.stroke();
+    }
+
+    // Major label at labelMs interval
+    const labelBk=Math.floor(tick.time/labelMs)*labelMs;
+    if(labelBk!==lastLabelBk && x-lastLabelX>75){
+      lastLabelBk=labelBk;
+      const d=new Date(tick.time);
+      const hh=String(d.getHours()).padStart(2,'0');
+      const mm=String(d.getMinutes()).padStart(2,'0');
+      const ss=String(d.getSeconds()).padStart(2,'0');
+      const timeStr = showSec ? `${hh}:${mm}:${ss}` : `${hh}:${mm}`;
+      const dateStr = `${String(d.getDate()).padStart(2,'0')} ${d.toLocaleString('en',{month:'short'})}`;
+
+      // Full vertical line at label
+      taCtx.strokeStyle='rgba(80,100,160,0.5)'; taCtx.lineWidth=1;
+      taCtx.beginPath(); taCtx.moveTo(x,0); taCtx.lineTo(x,TA_H); taCtx.stroke();
+
+      taCtx.fillStyle='#b0c8e0'; taCtx.font='bold 9px monospace';
+      taCtx.fillText(timeStr,x+2,16);
+      taCtx.fillStyle='#4a5268'; taCtx.font='8px monospace';
+      taCtx.fillText(dateStr,x+2,28);
+      lastLabelX=x;
+    }
   });
-  // NOW
+
+  // NOW marker
   taCtx.fillStyle='#f39c12'; taCtx.font='bold 8px monospace';
-  taCtx.fillText('NOW',W-30,13);
+  taCtx.fillText('NOW',W-30,16);
+  taCtx.strokeStyle='rgba(243,156,18,0.8)'; taCtx.lineWidth=1.5;
+  taCtx.beginPath(); taCtx.moveTo(W-1,0); taCtx.lineTo(W-1,TA_H); taCtx.stroke();
+
+  const tfLabel={1:'1m',5:'5m',15:'15m',60:'1h'}[TF];
+  taCtx.fillStyle='rgba(79,156,255,0.6)'; taCtx.font='bold 8px monospace';
+  taCtx.fillText('TF:'+tfLabel,W-38,28);
 }
 
-// ── Volume Profile ────────────────────────────────────────────────────
+// ── Volume Profile ─────────────────────────────────────────────────────
 function renderVolProfile(drawTicks){
-  const H=vpCv.height; if(H<1) return;
+  const H=vpCv.height; if(H<1)return;
   vpCtx.fillStyle='#111318'; vpCtx.fillRect(0,0,VP_W,H);
   const tot=new Map();
   drawTicks.forEach(tick=>{
-    tick.bidMap.forEach((v,p)=>{ const t=tot.get(p)||{b:0,a:0}; t.b+=v; tot.set(p,t); });
-    tick.askMap.forEach((v,p)=>{ const t=tot.get(p)||{b:0,a:0}; t.a+=v; tot.set(p,t); });
+    tick.bidMap.forEach((v,p)=>{const t=tot.get(p)||{b:0,a:0};t.b+=v;tot.set(p,t);});
+    tick.askMap.forEach((v,p)=>{const t=tot.get(p)||{b:0,a:0};t.a+=v;tot.set(p,t);});
   });
   const mx=Math.max(...[...tot.values()].map(t=>t.b+t.a),1);
   tot.forEach((t,price)=>{
     const r=p2row(price); if(r<0||r>=axisRows) return;
-    const y=r*ROW_H, tw=t.b+t.a;
-    const bw=Math.floor((tw/mx)*(VP_W-4));
-    const bf=tw>0?t.b/tw:0.5;
+    const y=r*ROW_H, tw=t.b+t.a, bw=Math.floor((tw/mx)*(VP_W-4)), bf=tw>0?t.b/tw:0.5;
     vpCtx.fillStyle='rgba(50,100,230,0.6)';
     vpCtx.fillRect(2,y,Math.floor(bw*bf),ROW_H-1);
     vpCtx.fillStyle='rgba(210,40,40,0.6)';
@@ -673,69 +651,62 @@ function renderVolProfile(drawTicks){
   });
 }
 
-// ── Controls ──────────────────────────────────────────────────────────
+// ── Controls ───────────────────────────────────────────────────────────
 function setTF(m){
   TF=m;
   ['1','5','15','60'].forEach(t=>document.getElementById('tf'+t).classList.toggle('on',parseInt(t)===m));
   dirty=true;
 }
-function colZoom(d){ colW=Math.max(2,Math.min(40,colW+d)); dirty=true; }
-function rowZoom(d){ ROW_H=Math.max(4,Math.min(28,ROW_H+d)); dirty=true; }
+function colZoom(d){ colW=Math.max(1,Math.min(30,colW+d)); dirty=true; }
+function rowZoom(d){ ROW_H=Math.max(6,Math.min(28,ROW_H+d)); dirty=true; }
 function recenter(){ if(latestSnap){initAxis(latestSnap.ltp);dirty=true;} }
-function toggleCandles(){ showCandles=!showCandles; document.getElementById('togCandle').classList.toggle('on',showCandles); dirty=true; }
-function toggleBubbles(){ showBubbles=!showBubbles; document.getElementById('togBubble').classList.toggle('on',showBubbles); dirty=true; }
+function toggleCandles(){showCandles=!showCandles;document.getElementById('togCandle').classList.toggle('on',showCandles);dirty=true;}
+function toggleBubbles(){showBubbles=!showBubbles;document.getElementById('togBubble').classList.toggle('on',showBubbles);dirty=true;}
 
-// ── Drag price axis ───────────────────────────────────────────────────
-let paDrag=false, paDY0=0, paTop0=0;
-document.getElementById('priceAxisDiv').addEventListener('mousedown',e=>{
-  paDrag=true; paDY0=e.clientY; paTop0=axisTop||0;
-});
-window.addEventListener('mousemove',e=>{
-  if(!paDrag||axisTop===null) return;
-  axisTop=snap(paTop0 + Math.round((e.clientY-paDY0)/ROW_H)*tickSize);
-  dirty=true;
-});
-window.addEventListener('mouseup',()=>{ paDrag=false; });
+// ── Price axis drag ─────────────────────────────────────────────────────
+let paDrag=false,paDY0=0,paTop0=0;
+document.getElementById('priceAxisDiv').addEventListener('mousedown',e=>{paDrag=true;paDY0=e.clientY;paTop0=axisTop||0;e.preventDefault();});
+window.addEventListener('mousemove',e=>{if(!paDrag||axisTop===null)return;axisTop=snap(paTop0+Math.round((e.clientY-paDY0)/ROW_H)*tickSize);dirty=true;});
+window.addEventListener('mouseup',()=>{paDrag=false;});
 
-// ── Scroll zoom ───────────────────────────────────────────────────────
-document.getElementById('hmWrap').addEventListener('wheel',e=>{
-  e.preventDefault();
-  colW=Math.max(2,Math.min(40,colW+(e.deltaY<0?1:-1)));
-  dirty=true;
-},{passive:false});
+document.getElementById('hmWrap').addEventListener('wheel',e=>{e.preventDefault();colW=Math.max(1,Math.min(30,colW+(e.deltaY<0?1:-1)));dirty=true;},{passive:false});
 
-// ── Tooltip ───────────────────────────────────────────────────────────
+// ── Tooltip ────────────────────────────────────────────────────────────
 hmCv.addEventListener('mousemove',e=>{
-  if(!latestSnap||axisTop===null) return;
+  if(!latestSnap||axisTop===null)return;
   const rect=hmCv.getBoundingClientRect();
   const mx=e.clientX-rect.left, my=e.clientY-rect.top;
-  const r=Math.floor(my/ROW_H);
-  if(r<0||r>=axisRows) return;
+  const r=Math.floor(my/ROW_H); if(r<0||r>=axisRows)return;
   const price=snap(axisTop-r*tickSize);
   const visCols=Math.max(1,Math.floor(hmCv.width/colW));
-  const startI=Math.max(0,tickCols.length-visCols);
+  const si=Math.max(0,tickCols.length-visCols);
   const ci=Math.floor(mx/colW);
-  const tick=tickCols[startI+ci];
+  const tick=tickCols[si+ci];
   const tip=document.getElementById('tip');
   const ltp=latestSnap.ltp;
-  const zone=price>(latestSnap.bestAsk||ltp)?'📈 Ask Zone':price<(latestSnap.bestBid||ltp)?'📉 Bid Zone':'🎯 Spread';
+  const zone=price>(latestSnap.bestAsk||ltp)?'📈 Ask':price<(latestSnap.bestBid||ltp)?'📉 Bid':'🎯 Spread';
   let html=`<b style="color:#fff">₹${price.toFixed(2)}</b> <span style="color:var(--dim)">${zone}</span><br>`;
   if(tick){
     const b=tick.bidMap.get(price)||0, a=tick.askMap.get(price)||0;
     if(b||a) html+=`Bid:<b style="color:#4f9cff"> ${fmtQ(b)}</b>  Ask:<b style="color:#e74c3c"> ${fmtQ(a)}</b><br>`;
-    html+=`<span style="color:var(--dim);font-size:8px">${new Date(tick.time).toLocaleTimeString('en-IN',{hour12:false})}</span>`;
+    const d=new Date(tick.time);
+    const tstr=`${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}:${String(d.getSeconds()).padStart(2,'0')}`;
+    html+=`<span style="color:var(--dim);font-size:8px">${tstr} | TF:${TF}m</span>`;
     if(tick.largeSet.has(price))   html+='<br><span style="color:#f39c12">⚡ Large Order</span>';
     if(tick.icebergSet.has(price)) html+='<br><span style="color:#06b6d4">🧊 Iceberg</span>';
     if(tick.cancelSet.has(price))  html+='<br><span style="color:#9b59b6">⚠️ Cancel/Spoof</span>';
+    const bk=Math.floor(tick.time/(TF*60000))*TF*60000;
+    const cand=tfCandles[TF].find(c=>c.bk===bk);
+    if(cand) html+=`<br><span style="font-size:8px;color:#aaa">O:${cand.o.toFixed(2)} H:${cand.h.toFixed(2)} L:${cand.l.toFixed(2)} C:${cand.c.toFixed(2)}</span>`;
   }
   tip.innerHTML=html;
   tip.style.left=Math.min(mx+14,hmCv.width-175)+'px';
-  tip.style.top=Math.min(my+10,hmCv.height-110)+'px';
+  tip.style.top=Math.min(my+10,hmCv.height-120)+'px';
   tip.classList.add('vis');
 });
 hmCv.addEventListener('mouseleave',()=>document.getElementById('tip').classList.remove('vis'));
 
-// ── WebSocket ─────────────────────────────────────────────────────────
+// ── WebSocket ──────────────────────────────────────────────────────────
 let ws=null;
 function connectWS(){
   setBadge('wsBadge','WS ⟳','warn');
@@ -748,42 +719,75 @@ function connectWS(){
   ws.onmessage=e=>{
     try{
       const msg=JSON.parse(e.data);
-      if(msg.type==='HEATMAP_UPDATE'){
-        latestSnap=msg; frameCount++;
-        ingestFrame(msg);
-        updateUI(msg);
-      } else if(msg.type==='SIGNAL'){
-        (msg.signals||[]).forEach(addSignal);
-      }
+      if(msg.type==='HEATMAP_UPDATE'){latestSnap=msg;frameCount++;ingestFrame(msg);updateUI(msg);}
+      else if(msg.type==='SIGNAL'){(msg.signals||[]).forEach(s=>addSignal(s));}
     }catch(ex){console.error(ex);}
   };
   ws.onclose=()=>{setBadge('wsBadge','WS ✕','dead');setTimeout(connectWS,3000);};
   ws.onerror=()=>setBadge('wsBadge','WS ✕','dead');
 }
-
-// ── Auth ──────────────────────────────────────────────────────────────
 async function setToken(){
-  const t=document.getElementById('tokIn').value.trim();
-  if(!t){alert('Enter access token');return;}
+  const t=document.getElementById('tokIn').value.trim(); if(!t){alert('Enter token');return;}
   const r=await fetch('/api/auth/token',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({accessToken:t})});
   const d=await r.json();
-  if(d.success) setBadge('kiteBadge','KITE ●','live');
-  else alert(JSON.stringify(d));
+  if(d.success)setBadge('kiteBadge','KITE ●','live'); else alert(JSON.stringify(d));
 }
 async function fetchStatus(){
-  const r=await fetch('/api/status');
-  const d=await r.json();
+  const r=await fetch('/api/status'), d=await r.json();
   setBadge('kiteBadge',d.kiteConnected?'KITE ●':'KITE ✕',d.kiteConnected?'live':'dead');
 }
 function subscribeTok(){
   const tok=parseInt(document.getElementById('instrTok').value);
-  if(ws&&ws.readyState===1) ws.send(JSON.stringify({action:'subscribe',token:tok}));
+  if(!tok){ alert('Enter a valid instrument token'); return; }
+
+  // 1. Unsubscribe from old token on WebSocket first
+  if(ws && ws.readyState===1 && activeToken && activeToken!==tok){
+    ws.send(JSON.stringify({action:'unsubscribe', token:activeToken}));
+  }
+
+  // 2. Switch active token and clear all chart data
+  activeToken = tok;
+  clearChartData();
+
+  // 3. Subscribe to new token on WebSocket
+  if(ws && ws.readyState===1){
+    ws.send(JSON.stringify({action:'subscribe', token:tok}));
+  }
+
+  // 4. Tell backend to start streaming this token
   fetch(`/api/subscribe/${tok}`,{method:'POST'});
+
+  // 5. Update UI
+  document.getElementById('symV').textContent = 'Token:'+tok;
+  document.getElementById('ltpV').textContent  = '—';
+  document.getElementById('bidV').textContent  = '—';
+  document.getElementById('askV').textContent  = '—';
+  document.getElementById('spdV').textContent  = '—';
+  document.getElementById('dltV').textContent  = '—';
+  document.getElementById('bbV').textContent   = '—';
+  document.getElementById('baV').textContent   = '—';
+  document.getElementById('cdV').textContent   = '—';
+  addSignalDirect('Switched to token '+tok+'. Waiting for data...');
 }
 
-// ── UI updates ────────────────────────────────────────────────────────
+function clearChartData(){
+  // Clear all buffers so new token starts fresh
+  tickCols.length = 0;
+  bubbles.length  = 0;
+  tfCandles[1].length  = 0;
+  tfCandles[5].length  = 0;
+  tfCandles[15].length = 0;
+  tfCandles[60].length = 0;
+  latestSnap = null;
+  prevLtp    = null;
+  axisTop    = null;   // force re-center on new stock's price
+  dirty = true;
+}
+
 function updateUI(d){
   const ltp=d.ltp;
+  // Only update symbol display if this frame matches active token
+  if(d.token && d.token !== activeToken) return;
   document.getElementById('symV').textContent=d.symbol||String(d.token);
   const le=document.getElementById('ltpV');
   le.textContent=ltp.toFixed(2);
@@ -800,9 +804,7 @@ function updateUI(d){
   document.getElementById('frmSB').textContent=' '+frameCount;
   document.getElementById('tckSB').textContent=' '+new Date().toLocaleTimeString('en-IN',{hour12:false});
   if((d.bestBid||0)>0||(d.bestAsk||0)>0) setBadge('kiteBadge','KITE ●','live');
-
-  const ofi=d.ofi||0;
-  const on=Math.min(1,Math.max(-1,ofi/500));
+  const ofi=d.ofi||0,on=Math.min(1,Math.max(-1,ofi/500));
   document.getElementById('ofiF').style.width=Math.round((on+1)/2*100)+'%';
   document.getElementById('ofiF').style.background=on>=0?'#4f9cff':'#e74c3c';
   document.getElementById('ofiV').textContent=ofi.toFixed(0);
@@ -819,10 +821,19 @@ function updateUI(d){
   document.getElementById('cdV').textContent=fmtQ(d.cumulativeDelta||0);
   const now2=Date.now(); sigTimes=sigTimes.filter(t=>now2-t<60000);
   document.getElementById('srV').textContent=sigTimes.length;
-  (d.recentEvents||[]).forEach(addSignal);
+  (d.recentEvents||[]).forEach(s=>addSignal(s));
 }
 
-// ── Signals ───────────────────────────────────────────────────────────
+function addSignalDirect(msg){
+  const log=document.getElementById('sigLog');
+  const el=document.createElement('div'); el.className='si';
+  el.style.borderColor='#f39c12';
+  const ts=new Date().toLocaleTimeString('en-IN',{hour12:false});
+  el.innerHTML=`<div class="si-h"><span class="si-t" style="color:#f39c12">⚙ SYSTEM</span><span class="si-ts">${ts}</span></div>
+    <div class="si-d">${msg}</div>`;
+  log.insertBefore(el,log.firstChild);
+}
+
 const SIG_MAP={
   LARGE_BID_ORDER:{l:'🟦 Large Bid',c:''},LARGE_ASK_ORDER:{l:'🟥 Large Ask',c:'red'},
   ICEBERG_BID:{l:'🧊 Iceberg Bid',c:'cyan'},ICEBERG_ASK:{l:'🧊 Iceberg Ask',c:'cyan'},
@@ -832,17 +843,14 @@ const SIG_MAP={
 };
 const seenSig=new Set();
 function addSignal(s){
-  const type=s.signalType||s.type||'';
-  if(!type||type==='PLACE') return;
+  const type=s.signalType||s.type||''; if(!type||type==='PLACE')return;
   const key=type+'|'+(s.price||0).toFixed(2);
-  if(seenSig.has(key)) return;
-  seenSig.add(key); setTimeout(()=>seenSig.delete(key),3000);
+  if(seenSig.has(key))return; seenSig.add(key); setTimeout(()=>seenSig.delete(key),3000);
   sigCount++; sigTimes.push(Date.now());
   document.getElementById('scnt').textContent='('+sigCount+')';
   const info=SIG_MAP[type]||{l:type,c:''};
   const log=document.getElementById('sigLog');
-  const el=document.createElement('div');
-  el.className='si '+info.c;
+  const el=document.createElement('div'); el.className='si '+info.c;
   const ts=new Date().toLocaleTimeString('en-IN',{hour12:false});
   el.innerHTML=`<div class="si-h"><span class="si-t">${info.l}</span><span class="si-ts">${ts}</span></div>
     <div class="si-d">${s.description||(info.l+' @ ₹'+(s.price||0).toFixed(2)+' × '+fmtQ(s.quantity||0))}</div>`;

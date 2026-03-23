@@ -36,9 +36,10 @@ public class SignalBroadcastService {
                     "timestamp", Instant.now().toString()
             );
             String json = objectMapper.writeValueAsString(payload);
-            webSocketHandler.broadcastToAll(json);
+            // STRICT: only send to sessions subscribed to this specific token
+            webSocketHandler.broadcastToToken(token, json);
         } catch (Exception e) {
-            log.error("Error broadcasting signals: {}", e.getMessage());
+            log.error("Error broadcasting signals for token {}: {}", token, e.getMessage());
         }
     }
 }
