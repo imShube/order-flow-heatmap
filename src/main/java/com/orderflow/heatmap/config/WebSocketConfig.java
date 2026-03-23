@@ -13,23 +13,24 @@ import org.springframework.web.socket.server.standard.ServletServerContainerFact
 public class WebSocketConfig implements WebSocketConfigurer {
 
     private final HeatmapWebSocketHandler heatmapWebSocketHandler;
-
+ 
     public WebSocketConfig(HeatmapWebSocketHandler heatmapWebSocketHandler) {
         this.heatmapWebSocketHandler = heatmapWebSocketHandler;
     }
-
+ 
     @Override
     public void registerWebSocketHandlers(WebSocketHandlerRegistry registry) {
         registry.addHandler(heatmapWebSocketHandler, "/ws/heatmap")
-                .setAllowedOriginPatterns("*");  // Restrict in production
+                .setAllowedOriginPatterns("*");
     }
-
+ 
     @Bean
     public ServletServerContainerFactoryBean createWebSocketContainer() {
         ServletServerContainerFactoryBean container = new ServletServerContainerFactoryBean();
-        container.setMaxTextMessageBufferSize(65536);
-        container.setMaxBinaryMessageBufferSize(65536);
-        container.setMaxSessionIdleTimeout(300_000L); // 5 minutes
+        // FIX: Increased from 64KB to 512KB to handle large heatmap frames
+        container.setMaxTextMessageBufferSize(524288);   // 512 KB
+        container.setMaxBinaryMessageBufferSize(524288); // 512 KB
+        container.setMaxSessionIdleTimeout(300_000L);
         container.setAsyncSendTimeout(10_000L);
         return container;
     }
